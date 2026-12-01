@@ -1,0 +1,576 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Konwerter Blum na meble.pl</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Układ: jedna kolumna robocza: wczytaj plik, zobacz podsumowanie, pobierz pary CSV (formatki + nawierty) dla każdej płyty. */
+:root {
+  --bg: #f3f4f1; --panel: #ffffff; --fg: #1d2420; --muted: #5d675f; --line: #d9ddd5;
+  --accent: #0b6b57; --accent-fg: #ffffff; --accent-soft: #dcefe9;
+  --warn: #8a5a00; --warn-soft: #fbf0d4; --err: #a12626; --err-soft: #f8e0e0;
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #151a17; --panel: #1e2521; --fg: #e6ebe7; --muted: #9aa69d; --line: #333d37;
+  --accent: #4fc3a5; --accent-fg: #0c1511; --accent-soft: #1d3a32;
+  --warn: #e3b25a; --warn-soft: #3a2f16; --err: #f08a8a; --err-soft: #3d1f1f; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #151a17; --panel: #1e2521; --fg: #e6ebe7; --muted: #9aa69d; --line: #333d37;
+  --accent: #4fc3a5; --accent-fg: #0c1511; --accent-soft: #1d3a32;
+  --warn: #e3b25a; --warn-soft: #3a2f16; --err: #f08a8a; --err-soft: #3d1f1f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.5;
+  padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+#wynik { display: flex; flex-direction: column; gap: 20px; }
+main { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 16px; margin: 0; }
+p { margin: 0; }
+.lead { color: var(--muted); max-width: 65ch; margin-top: 6px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.drop { border: 2px dashed var(--line); border-radius: 6px; padding: 26px 16px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button, .btn { font: inherit; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 7px 13px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type=file] { max-width: 100%; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.stats b { font-variant-numeric: tabular-nums; }
+.file { border: 1px solid var(--line); border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.file header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; }
+.tag { font-size: 12px; background: var(--accent-soft); color: var(--accent); padding: 1px 8px; border-radius: 10px; font-weight: 600; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+td.name { font-family: var(--mono); font-size: 12.5px; }
+.note { border-radius: 6px; padding: 10px 12px; font-size: 13.5px; }
+.note.warn { background: var(--warn-soft); color: var(--warn); }
+.note.err { background: var(--err-soft); color: var(--err); }
+details summary { cursor: pointer; color: var(--muted); }
+textarea { width: 100%; min-height: 120px; font-family: var(--mono); font-size: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 8px; }
+ul.warns { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
+ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+@media (prefers-reduced-motion: no-preference) { button { transition: border-color .15s; } }
+</style>
+
+<main>
+  <div>
+    <h1>Konwerter Blum na meble.pl</h1>
+    <p class="lead">Wczytaj plik z projektu Blum Services. Dostaniesz gotowe pliki CSV: formatki do importu w meble.pl i nawierty do skryptu w konsoli, osobno dla frontów, korpusów i szuflad.</p>
+  </div>
+
+  <section class="panel" aria-label="Wczytanie pliku">
+    <div class="drop" id="drop">
+      <p><b>Przeciągnij tutaj plik</b> <span class="muted">pliki .bxf2 z Blum (można kilka naraz), blum_projekt_….json albo zapis sieci .har</span></p>
+      <div class="row" style="justify-content:center">
+        <input type="file" id="plik" multiple accept=".bxf2,.bxf,.xml,.json,.har,application/json">
+        <button id="przyklad" type="button">Wczytaj przykład (szafka z 3 szufladami)</button>
+      </div>
+      <p class="muted small">Dane są przetwarzane tylko w tej przeglądarce i nigdzie nie są wysyłane.</p>
+    </div>
+    <details>
+      <summary>Skąd wziąć pliki</summary>
+      <p class="small" style="margin-top:8px"><b>Najprościej: pliki .bxf2.</b> W konfiguratorze Blum wyeksportuj każdą szafkę do formatu BXF (.bxf2) i wczytaj tutaj wszystkie pliki naraz. Ilość sztuk każdej szafki ustawisz w tabeli po wczytaniu (domyślnie 1).</p>
+      <p class="small"><b>Cały projekt jednym plikiem (JSON):</b></p>
+      <ol class="small" style="margin-top:4px">
+        <li>Zaloguj się na e-services.blum.com i otwórz konfigurator szafek.</li>
+        <li>Wklej do konsoli (F12) skrypt <b>blum_pobierz_projekt.js</b>, wybierz projekt i kliknij „Pobierz projekt”.</li>
+        <li>Wczytaj tutaj zapisany plik <b>blum_projekt_NAZWA.json</b>.</li>
+      </ol>
+    </details>
+  </section>
+
+  <div id="wynik" hidden></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+'use strict';
+// ====================== USTAWIENIA (jak w rozpis_do_csv_nawierty.py) ======================
+const GRUBOSCI = [18, 16], TOL_GRUBOSC = 0.5, TOL = 0.05, TOL_RZAD = 0.1, MIN_SERIA = 3, MAX_ODCHYLENIE = 0.6;
+const MIN_ODL_CZOLO = 20, MAX_PRZESUN_CZOLO = 1.5, ZAOKR = 1;
+const SREDNICE_PL = [3, 5, 8, 10, 15, 20, 35], GLEBOKOSCI_PL = rangeA(2, 15);
+const SREDNICE_CZ = [4, 8], GLEBOKOSCI_CZ = rangeA(2, 35);
+const GRUBOSCI_PLYT = [16, 18];
+const NAZWY = { KSL: 'Bok_L', KSR: 'Bok_P', KOB: 'Wieniec_G', KUB: 'Wieniec_D', 'H-FRON-BSys': 'Front', 'H-RUEW-BSys': 'Szuflada_tyl', 'ZUSCHN-BSys': 'Szuflada_dno' };
+const AX = 'XYZ';
+const COLS = ['rodzaj','powierzchnia','krawedz','x','y','odleglosc','srednica','glebokosc','typ','ilosc','rozstaw','kierunek','szerokosc','wreg_rodzaj','x1','x2','uwagi'];
+const HEADER_FORMATKI = 'Nazwa (nie wplywa na rozkroj);Szerokosc;Oklejanie szerokosci;Wysokosc;Oklejanie wysokosc;Grubosc plyty;Ilosc sztuk;Sloje [0 = bez znaczenia / 1 = po drugim wymiarze (po wysokosci) /  2 lub puste = po pierwszym wymiarze (po szerokosci) ]\n';
+const HEADER_NAWIERTY = 'nr_formatki;nazwa;szer;wys;' + COLS.join(';') + '\n';
+function rangeA(a, b) { return Array.from({ length: b - a + 1 }, (_, i) => a + i); }
+
+// ====================== LICZBY (zaokraglanie jak w Pythonie: polowki do parzystej) ======================
+function fixed(v, nd) {
+  const m = Math.pow(10, nd), s = Math.abs(v) * m, fl = Math.floor(s), fr = s - fl;
+  let r = fl;
+  if (Math.abs(fr - 0.5) < 1e-9) r = (fl % 2 === 0) ? fl : fl + 1; else r = Math.round(s);
+  let out = (r / m).toFixed(nd);
+  if (v < 0 && r !== 0) out = '-' + out;
+  return out;
+}
+function fmt(v, nd) { if (nd === undefined) nd = ZAOKR; let s = fixed(v, nd); if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, ''); if (s === '-0' || s === '') s = '0'; return s; }
+const round1 = v => parseFloat(fixed(v, ZAOKR));
+const fnum = v => fmt(v, 1);
+function cmp(a, b) {
+  if (Array.isArray(a) && Array.isArray(b)) { for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = cmp(a[i], b[i]); if (c) return c; } return a.length - b.length; }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// ====================== MACIERZE I BXF ======================
+const I4 = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
+const mmul = (A, B) => A.map((_, i) => [0,1,2,3].map(j => [0,1,2,3].reduce((s, k) => s + A[i][k] * B[k][j], 0)));
+const Tm = t => [[1,0,0,t[0]],[0,1,0,t[1]],[0,0,1,t[2]],[0,0,0,1]];
+function Rm(ax, deg) {
+  const n = Math.hypot(...ax), [x, y, z] = ax.map(a => a / n), t = deg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t), C = 1 - c;
+  return [[c+x*x*C, x*y*C-z*s, x*z*C+y*s, 0],[y*x*C+z*s, c+y*y*C, y*z*C-x*s, 0],[z*x*C-y*s, z*y*C+x*s, c+z*z*C, 0],[0,0,0,1]];
+}
+const kids = (el, name) => el ? Array.from(el.children).filter(c => c.localName === name) : [];
+const kid = (el, name) => kids(el, name)[0] || null;
+const nums = s => s.trim().split(/\s+/).map(Number);
+function chain(el) {
+  let M = I4;
+  for (const t of kids(el, 'transformation')) {
+    const m = t.hasAttribute('rotation') ? (v => Rm(v.slice(0, 3), v[3]))(nums(t.getAttribute('rotation'))) : Tm(nums(t.getAttribute('translation')));
+    M = mmul(m, M);
+  }
+  return M;
+}
+const applyP = (M, p) => [0,1,2].map(i => M[i][0]*p[0] + M[i][1]*p[1] + M[i][2]*p[2] + M[i][3]);
+const applyV = (M, v) => [0,1,2].map(i => M[i][0]*v[0] + M[i][1]*v[1] + M[i][2]*v[2]);
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const neg = a => a.map(x => -x);
+
+function loadScene(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('Nieprawidłowy XML sceny (BXF).');
+  const all = n => Array.from(doc.getElementsByTagNameNS('*', n));
+  const lib = all('library')[0];
+  const machinings = {}, groups = {}, comps = {};
+  kids(kid(lib, 'machinings'), 'machining').forEach(m => machinings[m.getAttribute('id')] = m);
+  kids(kid(lib, 'machiningGroups'), 'machiningGroup').forEach(m => groups[m.getAttribute('id')] = m);
+  kids(kid(lib, 'components'), 'component').forEach(m => comps[m.getAttribute('id')] = m);
+  const parts = {};
+  for (const p of kids(kid(lib, 'parts'), 'part')) {
+    const ex = nums(kid(kid(p, 'geometry'), 'extent').textContent);
+    const dd = kid(p, 'drawingDetail');
+    const holes = [];
+    for (const inh of kids(kid(p, 'inheritedMachinings'), 'inheritedMachining')) {
+      const cl = kid(inh, 'componentLink'), Mc = chain(kid(cl, 'transformations')), comp = comps[cl.getAttribute('referenceId')];
+      const glinks = {}; kids(kid(comp, 'relatedMachiningGroupLinks'), 'machiningGroupLink').forEach(g => glinks[g.getAttribute('id')] = g);
+      for (const ref of kids(kid(inh, 'machiningGroupLinkReferences'), 'machiningGroupLinkReference')) {
+        const gl = glinks[ref.getAttribute('referenceId')], Mg = chain(kid(gl, 'transformations')), grp = groups[gl.getAttribute('referenceId')];
+        for (const ml of kids(kid(grp, 'machiningLinks'), 'machiningLink')) {
+          const Mm = chain(kid(ml, 'transformations')), m = machinings[ml.getAttribute('referenceId')], M = mmul(Mc, mmul(Mg, Mm));
+          holes.push({ pos: applyP(M, [0,0,0]), dir: applyV(M, nums(m.getAttribute('depthOrientation'))), r: parseFloat(m.getAttribute('radius')), depth: parseFloat(m.getAttribute('depth')), type: 'Drilling' });
+        }
+      }
+    }
+    // obrobki zapisane w samej czesci: kolki (wiercenia), siatki otworow na polki, rowki pod plecy
+    const XSI = 'http://www.w3.org/2001/XMLSchema-instance';
+    const addM = (M, m) => {
+      const typ = m.getAttributeNS(XSI, 'type');
+      if (typ !== 'Drilling' && typ !== 'Groove') return;
+      const o = { pos: applyP(M, [0,0,0]), dir: applyV(M, nums(m.getAttribute('depthOrientation'))), r: parseFloat(m.getAttribute('radius')), depth: parseFloat(m.getAttribute('depth') || 0), type: typ };
+      if (typ === 'Groove') { o.length = parseFloat(m.getAttribute('length')); o.ldir = applyV(M, nums(m.getAttribute('lengthOrientation'))); }
+      holes.push(o);
+    };
+    for (const gl of kids(kid(p, 'machiningGroupLinks'), 'machiningGroupLink')) {
+      const Mg = chain(kid(gl, 'transformations')), grp = groups[gl.getAttribute('referenceId')];
+      const cols = parseInt(grp.getAttribute('columnCount') || '1', 10), rows = parseInt(grp.getAttribute('rowCount') || '1', 10);
+      const cd = parseFloat(grp.getAttribute('columnDistance') || '0'), rd = parseFloat(grp.getAttribute('rowDistance') || '0');
+      for (let ci = 0; ci < cols; ci++) for (let ri = 0; ri < rows; ri++) {
+        const Mgrid = mmul(Mg, Tm([ci * cd, ri * rd, 0]));
+        for (const ml of kids(kid(grp, 'machiningLinks'), 'machiningLink')) addM(mmul(Mgrid, chain(kid(ml, 'transformations'))), machinings[ml.getAttribute('referenceId')]);
+      }
+    }
+    for (const ml of kids(kid(p, 'machiningLinks'), 'machiningLink')) addM(chain(kid(ml, 'transformations')), machinings[ml.getAttribute('referenceId')]);
+    parts[p.getAttribute('id')] = { id: p.getAttribute('id'), key: p.getAttribute('modelKey'), ext: ex, front: nums(dd.getAttribute('frontOrientation')), floor: nums(dd.getAttribute('floorOrientation')), holes };
+  }
+  const poses = {};
+  for (const pl of all('partLink')) {
+    const ref = pl.getAttribute('referenceId'), tr = kid(pl, 'transformations');
+    if (ref && tr && !(ref in poses)) poses[ref] = chain(tr);
+  }
+  return { parts, poses };
+}
+
+// ====================== UKLAD CZESCI I ANALIZA OTWOROW (port rozpis_do_csv_nawierty.py) ======================
+function partWorld(p) {
+  const ex = p.ext, f = p.front, fl = p.floor;
+  let n;
+  if (Math.abs(f[2]) > 0.5) n = f;
+  else { const zs = p.holes.map(h => h.pos[2]); n = (!zs.length || Math.max(...zs) > Math.abs(ex[2]) / 2) ? [0,0,1] : [0,0,-1]; }
+  let up = neg(fl);
+  if (Math.abs(dot(up, n)) > 0.5) up = Math.abs(f[2]) < 0.5 ? f : [0,1,0];
+  const base = [cross(up, n), neg(n), up], W = v => base.map(b => dot(v, b));
+  const wc = []; for (const x of [0, ex[0]]) for (const y of [0, ex[1]]) for (const z of [0, ex[2]]) wc.push(W([x, y, z]));
+  const pmin = [0,1,2].map(i => Math.min(...wc.map(c => c[i]))), pmax = [0,1,2].map(i => Math.max(...wc.map(c => c[i])));
+  const raw = [], walls = [], big = v => [0,1,2].reduce((m, i) => Math.abs(v[i]) > Math.abs(v[m]) ? i : m, 0);
+  for (const h of p.holes) {
+    const c = W(h.pos), d = W(h.dir), k = big(d);
+    if (Math.abs(d[k]) < 0.99) continue;
+    const a = c[k], b = a + d[k] * h.depth;
+    if (h.type === 'Groove') {                       // rowek (wreg): dwie sciany po bokach osi rowka
+      const l = W(h.ldir), m = big(l);
+      if (Math.abs(l[m]) < 0.99 || m === k) continue;
+      const kk = [0,1,2].find(i => i !== k && i !== m), m0 = c[m], m1 = c[m] + l[m] * h.length;
+      const lo = [0,0,0], hi = [0,0,0]; lo[k] = Math.min(a, b); hi[k] = Math.max(a, b); lo[m] = Math.min(m0, m1); hi[m] = Math.max(m0, m1);
+      for (const [sgn, cc] of [[1, c[kk] - h.r], [-1, c[kk] + h.r]]) { const l2 = lo.slice(), h2 = hi.slice(); l2[kk] = h2[kk] = cc; walls.push({ axis: kk, coord: cc, sign: sgn, lo: l2, hi: h2 }); }
+      continue;
+    }
+    raw.push({ axis: k, c, r: h.r, lo: Math.min(a, b), hi: Math.max(a, b) });
+  }
+  return { pmin, pmax, raw, walls };
+}
+function grain(p, M) {
+  if (!M) return 1;
+  const ax = [0, 1].map(i => { const e = [0,0,0]; e[i] = 1; const v = applyV(M, e); return [0,1,2].reduce((m, k) => Math.abs(v[k]) > Math.abs(v[m]) ? k : m, 0); });
+  const want = ax.includes(1) ? 1 : 0;
+  if (!ax.includes(want)) return 1;
+  const i = ax.indexOf(want), j = 1 - i;
+  return Math.abs(p.ext[i]) >= Math.abs(p.ext[j]) ? 1 : 2;
+}
+function snap(value, allowed, label) {
+  const mn = Math.min(...allowed.map(b => Math.abs(b - value)));
+  const best = Math.max(...allowed.filter(a => Math.abs(a - value) <= mn + 1e-6));
+  const dev = Math.abs(best - value);
+  if (dev <= 0.05) return [best, '', ''];
+  if (dev <= MAX_ODCHYLENIE) return [best, `${label} ${fmt(value, 2)}->${fmt(best, 1)}`, ''];
+  return [value, '', `BLAD: ${label} ${fmt(value, 2)} poza dozwolonymi (${allowed.map(a => fmt(a, 1)).join(', ')})`];
+}
+const joinNotes = (...n) => n.filter(Boolean).join('; ');
+function clampCzolo(odl, len) {
+  const lo = MIN_ODL_CZOLO, hi = len - MIN_ODL_CZOLO;
+  if (hi < lo) return [odl, '', `BLAD: krawedz ${fmt(len)} mm za krotka na nawiert w czole (min. ${fmt(MIN_ODL_CZOLO)} od konców)`];
+  if (lo - 1e-6 <= odl && odl <= hi + 1e-6) return [odl, '', ''];
+  const target = odl < lo ? lo : hi;
+  if (Math.abs(target - odl) <= MAX_PRZESUN_CZOLO) return [target, `odleglosc czola ${fmt(odl, 2)}->${fmt(target, 1)} (min. ${fmt(MIN_ODL_CZOLO)} od konca)`, ''];
+  return [odl, '', `BLAD: nawiert w czole ${fmt(odl, 2)} mm od poczatku, krawedz ${fmt(len)} mm - min. ${fmt(MIN_ODL_CZOLO)} od obu konców`];
+}
+function chooseAxes(sizes) {
+  const warns = []; const cand = [0,1,2].filter(i => GRUBOSCI.some(g => Math.abs(sizes[i] - g) <= TOL_GRUBOSC));
+  let t;
+  if (cand.length === 1) t = cand[0];
+  else if (cand.length > 1) { t = cand.reduce((m, i) => sizes[i] < sizes[m] ? i : m); warns.push('niejednoznaczna grubosc (kilka wymiarow = 16/18) - przyjeto najmniejszy'); }
+  else { t = [0,1,2].reduce((m, i) => sizes[i] < sizes[m] ? i : m); warns.push(`zaden wymiar nie jest 16/18 mm - grubosc = najmniejszy wymiar (${fmt(sizes[t])} mm)`); }
+  const rest = [0,1,2].filter(i => i !== t).sort((i, j) => (Math.round(sizes[i] * 1000) - Math.round(sizes[j] * 1000)) || (i - j));
+  return [t, rest[0], rest[1], warns];
+}
+function chooseFrame(t, a, b, sFront) {
+  const cyc = [[0,1,2],[1,2,0],[2,0,1]].some(c => c[0] === a && c[1] === b && c[2] === t);
+  const prod = sFront * (cyc ? 1 : -1);
+  return b > a ? [prod, 1] : [1, prod];
+}
+function toLocal(c, pmin, pmax, a, b, fr) { return [fr[0] > 0 ? c[a] - pmin[a] : pmax[a] - c[a], fr[1] > 0 ? c[b] - pmin[b] : pmax[b] - c[b]]; }
+function mergeHoles(raw) {
+  const groups = new Map();
+  for (const h of raw) {
+    const k = h.axis, key = JSON.stringify([k, [0,1,2].filter(i => i !== k).map(i => fixed(h.c[i], 2)), fixed(h.r, 2)]);
+    if (!groups.has(key)) groups.set(key, []); groups.get(key).push(h);
+  }
+  const merged = [];
+  for (const lst of groups.values()) {
+    lst.sort((p, q) => p.lo - q.lo); let cur = null;
+    for (const h of lst) {
+      if (cur && h.lo <= cur.hi + TOL) cur.hi = Math.max(cur.hi, h.hi);
+      else { if (cur) merged.push(cur); cur = { axis: h.axis, c: h.c, r: h.r, lo: h.lo, hi: h.hi }; }
+    }
+    if (cur) merged.push(cur);
+  }
+  return merged;
+}
+function splitRuns(items, dir) {
+  const [ai, ci] = dir === 'X' ? [0, 1] : [1, 0], lines = new Map();
+  for (const p of items) { const k = round1(p[ci]); if (!lines.has(k)) lines.set(k, []); lines.get(k).push(p); }
+  const singles = [], runs = [];
+  for (const key of [...lines.keys()].sort((x, y) => x - y)) {
+    const pts = lines.get(key).sort((p, q) => p[ai] - q[ai]); let i = 0;
+    while (i < pts.length) {
+      let j = i, step = 0;
+      if (i + 1 < pts.length) {
+        step = pts[i + 1][ai] - pts[i][ai];
+        if (step > TOL_RZAD) { j = i + 1; while (j + 1 < pts.length && (j - i + 1) < 99 && Math.abs((pts[j + 1][ai] - pts[j][ai]) - step) <= TOL_RZAD) j++; }
+      }
+      const n = j - i + 1;
+      if (n >= MIN_SERIA) { runs.push([pts[i][0], pts[i][1], n, step, dir]); i = j + 1; } else { singles.push(pts[i]); i++; }
+    }
+  }
+  return [singles, runs];
+}
+function groupWielowiert(items) {
+  let best = null;
+  for (const d of ['X', 'Y']) { const [s, r] = splitRuns(items, d), sc = s.length + r.length; if (!best || sc < best[0]) best = [sc, s, r]; }
+  return [best[1], best[2]];
+}
+const mkRow = o => COLS.map(c => (o[c] === undefined ? '' : String(o[c])));
+function classifyHoles(holes, pmin, pmax, t, a, b, sFront, fr) {
+  const rows = [], warns = [], midT = 0.5 * (pmin[t] + pmax[t]), [ex, ey] = fr, plG = new Map();
+  for (const h of holes) {
+    const k = h.axis, c = h.c, d = 2 * h.r, lo = h.lo, hi = h.hi, L = hi - lo;
+    const atMin = Math.abs(lo - pmin[k]) <= TOL, atMax = Math.abs(hi - pmax[k]) <= TOL;
+    const [x, y] = toLocal(c, pmin, pmax, a, b, fr);
+    const where = `otwor d=${fmt(d, 2)} przy x=${fmt(x)} y=${fmt(y)} (os ${AX[k]})`;
+    const zakres = `zakres otworu ${fmt(lo, 2)}..${fmt(hi, 2)}, formatka ${fmt(pmin[k], 2)}..${fmt(pmax[k], 2)}`;
+    if (k === t) {
+      let strona, blind;
+      if (atMin && atMax) { strona = 'A'; blind = false; }
+      else if (atMax || atMin) { strona = ((atMax ? 1 : -1) === sFront) ? 'A' : 'B'; blind = true; }
+      else { warns.push(where + ': nie siega zadnej sciany (' + zakres + ') - pominiety'); continue; }
+      const [dd, n1, e1] = snap(d, SREDNICE_PL, 'srednica'); let gl, n2 = '', e2 = '';
+      if (blind) { const [gg, nn, ee] = snap(L, GLEBOKOSCI_PL, 'glebokosc'); gl = fmt(gg, 0); n2 = nn; e2 = ee; } else gl = 'przelot';
+      const err = joinNotes(e1, e2), note = joinNotes(n1, n2);
+      if (err) { warns.push(where + ': ' + err); rows.push(mkRow({ rodzaj: 'plaszczyzna', powierzchnia: strona, x: fmt(x), y: fmt(y), srednica: fmt(d, 2), glebokosc: blind ? fmt(L, 2) : 'przelot', typ: 'pojedynczy', uwagi: err })); continue; }
+      if (note) warns.push(where + ': ' + note);
+      const key = JSON.stringify([strona, fmt(dd, 0), gl, note]);
+      if (!plG.has(key)) plG.set(key, []); plG.get(key).push([round1(x), round1(y)]);
+    } else {
+      if (atMin && atMax) { warns.push(where + ': przechodzi przez cala formatke w czole - pominiety'); continue; }
+      if (!(atMin || atMax)) { warns.push(where + ': nie siega zadnej krawedzi (' + zakres + ') - pominiety'); continue; }
+      if (Math.abs(c[t] - midT) > 0.6) warns.push(where + ': czolo, ale nie na srodku grubosci (strona wierci na srodku)');
+      const end = atMax ? 1 : -1; let krawedz, odl;
+      if (k === a) { krawedz = end * ex > 0 ? 'right' : 'left'; odl = y; } else { krawedz = end * ey > 0 ? 'top' : 'bottom'; odl = x; }
+      const [dd, n1, e1] = snap(d, SREDNICE_CZ, 'srednica'), [gg, n2, e2] = snap(L, GLEBOKOSCI_CZ, 'glebokosc');
+      const len = k === a ? pmax[b] - pmin[b] : pmax[a] - pmin[a];
+      const [od2, n3, e3] = clampCzolo(odl, len);
+      const err = joinNotes(e1, e2, e3), note = joinNotes(n1, n2, n3);
+      if (err) { warns.push(where + ': ' + err); rows.push(mkRow({ rodzaj: 'czolo', krawedz, odleglosc: fmt(odl), srednica: fmt(d, 2), glebokosc: fmt(L, 2), typ: 'pojedynczy', uwagi: err })); continue; }
+      if (note) warns.push(where + ': ' + note);
+      rows.push(mkRow({ rodzaj: 'czolo', krawedz, odleglosc: fmt(od2), srednica: fmt(dd, 0), glebokosc: fmt(gg, 0), typ: 'pojedynczy', uwagi: note }));
+    }
+  }
+  for (const [key, pts] of plG) {
+    const [strona, dS, gl, note] = JSON.parse(key), [singles, runs] = groupWielowiert(pts);
+    for (const [x, y] of singles) rows.push(mkRow({ rodzaj: 'plaszczyzna', powierzchnia: strona, x: fmt(x), y: fmt(y), srednica: dS, glebokosc: gl, typ: 'pojedynczy', uwagi: note }));
+    for (const [x, y, n, step, dir] of runs) rows.push(mkRow({ rodzaj: 'plaszczyzna', powierzchnia: strona, x: fmt(x), y: fmt(y), srednica: dS, glebokosc: gl, typ: 'wielowiert', ilosc: n, rozstaw: fmt(step), kierunek: dir, uwagi: note }));
+  }
+  return [rows, warns];
+}
+const SZEROKOSCI_WREGU = [3.2, 4.2, 10.2], GLEBOKOSCI_WREGU = rangeA(2, 13), ODLEGLOSCI_WREGU = rangeA(0, 50), MAX_SZER_WREGU = 11;
+function detectGrooves(walls, pmin, pmax, t, a, b, sFront, fr) {
+  const rows = [], warns = [], [ex, ey] = fr, T = pmax[t] - pmin[t], cand = [];
+  for (const w of walls) {
+    const k = w.axis, c = w.coord;
+    if (k === t) continue;
+    if (!(pmin[k] + TOL < c && c < pmax[k] - TOL)) continue;
+    const atMin = Math.abs(w.lo[t] - pmin[t]) <= TOL, atMax = Math.abs(w.hi[t] - pmax[t]) <= TOL;
+    if (atMin === atMax) continue;
+    if (w.hi[t] - w.lo[t] > T - TOL) continue;
+    cand.push(w);
+  }
+  const used = new Set();
+  cand.forEach((w1, i) => {
+    if (used.has(i) || w1.sign !== 1) return;
+    const k = w1.axis, m = [a, b].find(x => x !== k); let best = null;
+    cand.forEach((w2, j) => {
+      if (used.has(j) || j === i || w2.axis !== k || w2.sign !== -1) return;
+      const width = w2.coord - w1.coord;
+      if (!(0.5 < width && width <= MAX_SZER_WREGU)) return;
+      const same = Math.abs(w1.lo[t] - w2.lo[t]) <= TOL && Math.abs(w1.hi[t] - w2.hi[t]) <= TOL && Math.abs(w1.lo[m] - w2.lo[m]) <= TOL && Math.abs(w1.hi[m] - w2.hi[m]) <= TOL;
+      if (same && (!best || width < best[1])) best = [j, width, w2];
+    });
+    if (!best) return;
+    used.add(i); used.add(best[0]);
+    const c1 = w1.coord, c2 = best[2].coord, width = best[1], where = `wreg przy ${AX[k]}=${fmt(c1, 2)}..${fmt(c2, 2)}`;
+    const opensMax = Math.abs(w1.hi[t] - pmax[t]) <= TOL, depth = w1.hi[t] - w1.lo[t];
+    const strona = ((opensMax ? 1 : -1) === sFront) ? 'A' : 'B';
+    const dLo = c1 - pmin[k], dHi = pmax[k] - c2, nearMax = dHi < dLo, dist = nearMax ? dHi : dLo, side = nearMax ? 1 : -1;
+    const bok = k === a ? (side * ex > 0 ? 'right' : 'left') : (side * ey > 0 ? 'top' : 'bottom');
+    const [sz, n1, e1] = snap(width, SZEROKOSCI_WREGU, 'szerokosc'), [gl, n2, e2] = snap(depth, GLEBOKOSCI_WREGU, 'glebokosc'), [ds, n3, e3] = snap(dist, ODLEGLOSCI_WREGU, 'odleglosc');
+    const err = joinNotes(e1, e2, e3); let note = joinNotes(n1, n2, n3);
+    const full = Math.abs(w1.lo[m] - pmin[m]) <= TOL && Math.abs(w1.hi[m] - pmax[m]) <= TOL;
+    let rodzaj = 'przelot', x1 = '', x2 = '';
+    if (!full) {
+      rodzaj = 'nprzelot'; const mex = m === a ? ex : ey;
+      const p1 = mex > 0 ? w1.lo[m] - pmin[m] : pmax[m] - w1.hi[m], p2 = mex > 0 ? w1.hi[m] - pmin[m] : pmax[m] - w1.lo[m];
+      x1 = fmt(p1); x2 = fmt(p2);
+      warns.push(where + `: wreg nieprzelotowy (X1=${x1}, X2=${x2}) - semantyka X1/X2 niepotwierdzona, sprawdz na podgladzie`);
+      note = joinNotes(note, 'nprzelot: X1/X2 niepotwierdzone');
+    }
+    if (err) { warns.push(where + ': ' + err); rows.push(mkRow({ rodzaj: 'wreg', powierzchnia: strona, krawedz: bok, odleglosc: fmt(dist, 1), glebokosc: fmt(depth, 1), szerokosc: fmt(width, 2), wreg_rodzaj: rodzaj, x1, x2, uwagi: err })); return; }
+    if (note) warns.push(where + ': ' + note);
+    rows.push(mkRow({ rodzaj: 'wreg', powierzchnia: strona, krawedz: bok, odleglosc: fmt(ds, 0), glebokosc: fmt(gl, 0), szerokosc: fmt(sz, 1), wreg_rodzaj: rodzaj, x1, x2, uwagi: note }));
+  });
+  return [rows, warns];
+}
+function analyzeData(pw) {
+  const { pmin, pmax, raw, walls } = pw, sizes = [0,1,2].map(i => pmax[i] - pmin[i]);
+  const [t, a, b, warns] = chooseAxes(sizes);
+  let sFront = 1;
+  if (AX.indexOf('Y') !== t) warns.push("User Text '-Y': Y nie jest osia grubosci tej formatki (" + AX[t] + ')'); else sFront = -1;
+  const fr = chooseFrame(t, a, b, sFront);
+  const [rows, w1] = classifyHoles(mergeHoles(raw), pmin, pmax, t, a, b, sFront, fr);
+  const [gRows, w2] = detectGrooves(walls || [], pmin, pmax, t, a, b, sFront, fr);
+  rows.push(...gRows); rows.sort(cmp);
+  return { holes: rows, warnings: warns.concat(w1, w2) };
+}
+
+// ====================== KONWERSJA PROJEKTU ======================
+const grupa = kod => /FRON/i.test(kod) ? 'fronty' : /-BSYS$/i.test(kod) ? 'szuflady' : 'korpusy';
+function convertCabinet(plan, scene, qty, wymiaryLog) {
+  const sc = loadScene(scene), title = (plan.title || 'szafka').replace(/[^\w\-]+/g, '_'), rows = [];
+  for (const c of plan.cuttingList) {
+    if (!GRUBOSCI_PLYT.includes(c.strength)) continue;
+    const pid = 'ID' + String(c.partUID).padStart(5, '0'), p = sc.parts[pid];
+    if (!p) { wymiaryLog.push(`BLAD części ${c.description}: brak części ${pid} w scenie`); continue; }
+    let info;
+    try { info = analyzeData(partWorld(p)); } catch (e) { wymiaryLog.push(`BLAD części ${c.description} (${c.part}): ${e.message}`); continue; }
+    let short = NAZWY[c.part] || c.part; if (c.part === 'H-FRON-BSys') short += '_' + (c.position === undefined ? '' : c.position);
+    const name = title + '_' + short, [L, Wd] = [c.length, c.width].sort((x, y) => x - y);
+    rows.push({ name, w: L, h: Wd, t: Math.trunc(c.strength), n: c.configurationQuantity * qty, grupa: grupa(c.part), sloje: grain(p, sc.poses[pid]), holes: info.holes, warnings: info.warnings });
+  }
+  return rows;
+}
+function buildFiles(rows) {
+  const groups = new Map();
+  for (const r of rows) { const k = JSON.stringify([r.grupa, r.t, r.name, r.w, r.h, r.sloje, r.holes]); if (groups.has(k)) groups.get(k).n += r.n; else groups.set(k, Object.assign({}, r)); }
+  const byT = new Map();
+  for (const g of groups.values()) { const k = g.grupa + '|' + g.t; if (!byT.has(k)) byT.set(k, []); byT.get(k).push(g); }
+  const keys = [...byT.keys()].sort((x, y) => { const [g1, t1] = x.split('|'), [g2, t2] = y.split('|'); return g1 < g2 ? -1 : g1 > g2 ? 1 : (+t2) - (+t1); });
+  const files = [];
+  for (const k of keys) {
+    const [gr, t] = k.split('|'), lst = byT.get(k).sort((p, q) => cmp([p.name, p.w, p.h, p.holes], [q.name, q.w, q.h, q.holes]));
+    let f1 = HEADER_FORMATKI, f2 = HEADER_NAWIERTY, nHoles = 0;
+    lst.forEach((g, i) => {
+      f1 += `${g.name};${fnum(g.w)};=;${fnum(g.h)};=;${t};${g.n};${g.sloje}\n`;
+      for (const h of g.holes) { f2 += `${i + 1};${g.name};${fnum(g.w)};${fnum(g.h)};${h.join(';')}\n`; nHoles++; }
+    });
+    files.push({ grupa: gr, t: +t, base: `blum_${gr}_${t}`, formatki: f1, nawierty: f2, items: lst, nHoles });
+  }
+  return files;
+}
+function bundleFromHar(har) {
+  const plans = {}, scenes = {};
+  for (const e of har.log.entries) {
+    const m = e.request.url.match(/\/cabinets\/(\d+)\/(loadPlanningResult|loadCadViewerData)/); if (!m) continue;
+    let txt = e.response.content.text; if (!txt) continue;
+    if (e.response.content.encoding === 'base64') txt = new TextDecoder().decode(Uint8Array.from(atob(txt), c => c.charCodeAt(0)));
+    const res = JSON.parse(txt).result[0];
+    if (m[2] === 'loadPlanningResult') plans[m[1]] = res; else scenes[m[1]] = res.scene;
+  }
+  return { cabinets: Object.keys(plans).map(id => ({ id, name: plans[id].title, quantity: 1, plan: plans[id], scene: scenes[id] })) };
+}
+let DATA = null, QTY = {};
+function bundleFromBxf(xml, fname) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error(`Nieprawidłowy plik ${fname || ''} (XML).`);
+  const all = (el, n) => Array.from(el.getElementsByTagNameNS('*', n)), lib = all(doc, 'library')[0];
+  const ext = {};
+  for (const p of kids(kid(lib, 'parts'), 'part')) {
+    const e = nums(kid(kid(p, 'geometry'), 'extent').textContent).map(Math.abs), d = kid(p, 'description');
+    ext[p.getAttribute('id')] = { key: p.getAttribute('modelKey'), e, desc: d ? d.textContent : '' };
+  }
+  return kids(kid(lib, 'cabinets'), 'cabinet').map(cab => {
+    const d = kid(cab, 'description'), title = d ? d.textContent : 'szafka', cnt = new Map();
+    for (const pl of all(cab, 'partLink')) { const r = pl.getAttribute('referenceId'); if (r in ext) cnt.set(r, (cnt.get(r) || 0) + 1); }
+    const cuttingList = [];
+    for (const [r, n] of cnt) {
+      const { key, e, desc } = ext[r], t = Math.min(...e), i = e.indexOf(t), rest = e.filter((_, k) => k !== i).sort((a, b) => b - a);
+      cuttingList.push({ partUID: parseInt(r.slice(2), 10), part: key, description: desc, length: rest[0], width: rest[1], strength: t, configurationQuantity: n });
+    }
+    return { id: cab.getAttribute('uid') || cab.getAttribute('id'), name: title, quantity: 1, plan: { title, cuttingList }, scene: xml };
+  });
+}
+function parseText(text, fname, append) {
+  let data;
+  if (/^\s*(<\?xml|<bxf)/.test(text)) data = { cabinets: bundleFromBxf(text, fname) };
+  else data = JSON.parse(text);
+  if (data.log && data.log.entries) data = bundleFromHar(data);
+  if (!data.cabinets) throw new Error('To nie wygląda na plik z projektu Blum (brak listy szafek).');
+  if (DATA && append) data.cabinets = DATA.cabinets.concat(data.cabinets);
+  DATA = data; QTY = {};
+  data.cabinets.forEach((c, i) => QTY[i] = c.quantity || 1);
+}
+function convertText() {
+  const data = DATA;
+  const rows = [], log = [], cabs = [];
+  data.cabinets.forEach((c, i) => {
+    if (!c.plan || !c.scene) { log.push(`Pominięto szafkę „${c.name || c.id}”: brak kompletu danych (otwórz jej podgląd 3D i pobierz ponownie).`); return; }
+    const q = QTY[i], before = rows.length; rows.push(...convertCabinet(c.plan, c.scene, q, log));
+    const cq = Math.max(...c.plan.cuttingList.map(x => x.configurationQuantity || 1));
+    cabs.push({ i, name: c.plan.title || c.name, qty: q, qtyBlum: c.quantity || 1, cfg: cq, single: c.plan.singleConfigurationQuantity, n: rows.length - before });
+  });
+  const uw = new Set(); for (const r of rows) for (const w of r.warnings) uw.add(`${r.name}: ${w}`);
+  return { files: buildFiles(rows), cabs, log, warnings: [...uw] };
+}
+
+// ====================== INTERFEJS ======================
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const GR = { fronty: 'Fronty', korpusy: 'Korpusy', szuflady: 'Szuflady' };
+let current = null;
+async function viaCapability(name, data) {
+  try { const d = window.claude && window.claude.use ? await window.claude.use('downloads') : null; if (!d) return false; await d.save({ filename: name, data }); return true; }
+  catch (e) { if (e && e.code === 'declined') return true; return false; }
+}
+async function saveText(name, text) {
+  if (await viaCapability(name, '\uFEFF' + text)) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function copyText(text, btn) {
+  const old = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Skopiowano'; }
+  catch (e) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); btn.textContent = 'Skopiowano'; } catch (_) { btn.textContent = 'Nie udało się'; } ta.remove(); }
+  setTimeout(() => btn.textContent = old, 1500);
+}
+function render(res) {
+  current = res; const box = $('wynik'); box.hidden = false;
+  const nFor = res.files.reduce((s, f) => s + f.items.length, 0), nHoles = res.files.reduce((s, f) => s + f.nHoles, 0);
+  let h = `<section class="panel"><h2>Wynik</h2><div class="stats"><span>Szafek: <b>${res.cabs.length}</b></span><span>Pozycji formatek: <b>${nFor}</b></span><span>Nawiertów i wręgów: <b>${nHoles}</b></span><span>Płyt (par plików): <b>${res.files.length}</b></span></div>`;
+  if (res.cabs.length) h += `<details open><summary>Ilości szafek (${res.cabs.length}) — popraw, jeśli któraś jest źle policzona</summary><div class="tablewrap"><table><thead><tr><th>Szafka</th><th class="n">Ilość w projekcie Blum</th><th class="n">Największa ilość części w szafce</th><th class="n">Mnożnik użyty</th></tr></thead><tbody>` +
+    res.cabs.map(c => `<tr><td class="name">${esc(c.name)}</td><td class="n">${c.qtyBlum}</td><td class="n">${c.cfg}</td><td class="n"><input type="number" min="1" step="1" value="${c.qty}" data-q="${c.i}" style="width:4.5em"></td></tr>`).join('') +
+    `</tbody></table></div><p class="muted small">Szt. formatki = ilość części w szafce × mnożnik. Jeśli np. fronty nadstawek wychodzą 25 zamiast 5, ustaw mnożnik na 1.</p></details>`;
+  if (res.log.length) h += res.log.map(l => `<div class="note err">${esc(l)}</div>`).join('');
+  if (res.files.length) h += `<div class="row"><button class="primary" id="zipAll" type="button">Pobierz wszystko (ZIP)</button><span class="muted small">Jeśli przeglądarka blokuje pobieranie, użyj przycisków „Kopiuj”.</span></div>`;
+  h += '</section>';
+  res.files.forEach((f, i) => {
+    h += `<section class="file panel"><header><h2>${GR[f.grupa] || esc(f.grupa)} <span class="tag">${f.t} mm</span></h2><span class="muted small">${f.items.length} pozycji, ${f.nHoles} nawiertów</span></header>
+    <div class="tablewrap"><table><thead><tr><th>Nazwa</th><th class="n">Szer.</th><th class="n">Wys.</th><th class="n">Szt.</th><th class="n">Sloje</th><th class="n">Nawierty</th></tr></thead><tbody>` +
+      f.items.map(g => `<tr><td class="name">${esc(g.name)}</td><td class="n">${fnum(g.w)}</td><td class="n">${fnum(g.h)}</td><td class="n">${g.n}</td><td class="n">${g.sloje}</td><td class="n">${g.holes.length}</td></tr>`).join('') +
+      `</tbody></table></div>
+    <div class="row"><button type="button" data-i="${i}" data-k="formatki">Pobierz ${f.base}.csv</button><button type="button" data-i="${i}" data-k="nawierty">Pobierz ${f.base}_nawierty.csv</button>
+    <button type="button" data-i="${i}" data-k="formatki" data-c="1">Kopiuj formatki</button><button type="button" data-i="${i}" data-k="nawierty" data-c="1">Kopiuj nawierty</button></div></section>`;
+  });
+  if (res.warnings.length) h += `<section class="panel"><details><summary>Uwagi z przeliczenia (${res.warnings.length})</summary><ul class="warns">${res.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details></section>`;
+  box.innerHTML = h;
+  box.querySelectorAll('input[data-q]').forEach(inp => inp.onchange = () => { QTY[inp.dataset.q] = Math.max(1, parseInt(inp.value, 10) || 1); run(); });
+  box.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => {
+    const f = current.files[+b.dataset.i], k = b.dataset.k, name = f.base + (k === 'nawierty' ? '_nawierty' : '') + '.csv';
+    b.dataset.c ? copyText(f[k], b) : saveText(name, f[k]);
+  });
+  const z = $('zipAll'); if (z) z.onclick = async () => {
+    if (typeof JSZip === 'undefined') { current.files.forEach((f, i) => setTimeout(() => { saveText(f.base + '.csv', f.formatki); saveText(f.base + '_nawierty.csv', f.nawierty); }, i * 400)); return; }
+    const zip = new JSZip(); current.files.forEach(f => { zip.file(f.base + '.csv', '﻿' + f.formatki); zip.file(f.base + '_nawierty.csv', '﻿' + f.nawierty); });
+    const blob = await zip.generateAsync({ type: 'blob' });
+    if (await viaCapability('blum_meble_pl.zip', blob)) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'blum_meble_pl.zip'; document.body.appendChild(a); a.click(); a.remove();
+  };
+}
+function run(text, fname, append) {
+  try { if (text !== undefined) parseText(text, fname, append); render(convertText()); }
+  catch (e) { const box = $('wynik'); box.hidden = false; box.innerHTML = `<div class="note err">Nie udało się przeliczyć pliku: ${esc(e.message)}</div>`; }
+}
+async function loadFile(files) {
+  const list = Array.from(files || []); if (!list.length) return;
+  try { DATA = null; for (let i = 0; i < list.length; i++) parseText(await list[i].text(), list[i].name, i > 0); render(convertText()); }
+  catch (e) { const box = $('wynik'); box.hidden = false; box.innerHTML = `<div class="note err">Nie udało się przeliczyć pliku: ${esc(e.message)}</div>`; }
+}
+$('plik').onchange = e => loadFile(e.target.files);
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => loadFile(e.dataTransfer.files));
+const SAMPLE = {"project":1347375,"cabinets":[{"id":5731216,"name":"szuflady_kuchnia_wyspa1","quantity":1,"plan":{"title":"szuflady_kuchnia_wyspa1","cuttingList":[{"partID":126582571,"part":"KSL","description":"Lewa strona korpusu","length":766,"width":597,"strength":18,"configurationQuantity":1,"partLinkUID":273,"workpieceNumber":"EU8G-007L","partUID":272,"drawingNumber":"EU8G-007K","sortIndex":1},{"partID":126582572,"part":"KSR","description":"Prawa strona korpusu","length":766,"width":597,"strength":18,"configurationQuantity":1,"partLinkUID":275,"workpieceNumber":"EU8G-007N","partUID":274,"drawingNumber":"EU8G-007M","sortIndex":2},{"partID":126582569,"part":"KOB","description":"Wieniec górny","length":564,"width":597,"strength":18,"configurationQuantity":1,"partLinkUID":269,"workpieceNumber":"EU8G-007H","partUID":268,"drawingNumber":"EU8G-007G","sortIndex":5},{"partID":126582570,"part":"KUB","description":"Wieniec dolny","length":564,"width":597,"strength":18,"configurationQuantity":1,"partLinkUID":271,"workpieceNumber":"EU8G-007J","partUID":270,"drawingNumber":"EU8G-007I","sortIndex":10},{"partID":126582573,"part":"KRW","description":"Ścianka tylna korpusu","length":766,"width":600,"strength":3,"configurationQuantity":1,"partLinkUID":277,"workpieceNumber":"EU8G-007P","partUID":276,"drawingNumber":"EU8G-007O","sortIndex":25,"position":1,"zone":"A"},{"partID":126582574,"part":"H-FRON-BSys","description":"Front szuflady","length":182.5,"width":596,"strength":18,"configurationQuantity":1,"partLinkUID":279,"workpieceNumber":"EU8G-007R","partUID":278,"drawingNumber":"EU8G-007Q","sortIndex":28,"position":3,"zone":"A"},{"partID":126582575,"part":"H-FRON-BSys","description":"Front szuflady","length":182.5,"width":596,"strength":18,"configurationQuantity":1,"partLinkUID":281,"workpieceNumber":"EU8G-007T","partUID":280,"drawingNumber":"EU8G-007S","sortIndex":28,"position":2,"zone":"A"},{"partID":126582576,"part":"H-FRON-BSys","description":"Front szuflady","length":366,"width":596,"strength":18,"configurationQuantity":1,"partLinkUID":283,"workpieceNumber":"EU8G-007V","partUID":282,"drawingNumber":"EU8G-007U","sortIndex":28,"position":1,"zone":"A"},{"partID":126582577,"part":"H-RUEW-BSys","description":"Ścianka tylna szuflady","length":513,"width":184,"strength":16,"configurationQuantity":1,"partLinkUID":105,"workpieceNumber":"EU8G-002X","partUID":103,"drawingNumber":"EU8G-002V","sortIndex":116},{"partID":126582579,"part":"H-RUEW-BSys","description":"Ścianka tylna szuflady","length":513,"width":83,"strength":16,"configurationQuantity":1,"partLinkUID":188,"workpieceNumber":"EU8G-0058","partUID":186,"drawingNumber":"EU8G-0056","sortIndex":116},{"partID":126582581,"part":"H-RUEW-BSys","description":"Ścianka tylna szuflady","length":513,"width":83,"strength":16,"configurationQuantity":1,"partLinkUID":264,"workpieceNumber":"EU8G-007C","partUID":186,"drawingNumber":"EU8G-0056","sortIndex":116},{"partID":126582578,"part":"ZUSCHN-BSys","description":"Dno szuflady","length":513,"width":524,"strength":16,"configurationQuantity":1,"partLinkUID":108,"workpieceNumber":"EU8G-0030","partUID":106,"drawingNumber":"EU8G-002Y","sortIndex":138},{"partID":126582580,"part":"ZUSCHN-BSys","description":"Dno szuflady","length":513,"width":524,"strength":16,"configurationQuantity":1,"partLinkUID":191,"workpieceNumber":"EU8G-005B","partUID":106,"drawingNumber":"EU8G-002Y","sortIndex":138},{"partID":126582582,"part":"ZUSCHN-BSys","description":"Dno szuflady","length":513,"width":524,"strength":16,"configurationQuantity":1,"partLinkUID":267,"workpieceNumber":"EU8G-007F","partUID":106,"drawingNumber":"EU8G-002Y","sortIndex":138}]},"scene":"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<bxf xsi:schemaLocation=\"http://www.blum.com/BXF2 http://www.blum.com/BXF2/bxf2.xsd\" xmlns=\"http://www.blum.com/bxf2\" xmlns:ns2=\"http://www.blum.com/bxf2/bxf2snp\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n    <head>\n        <version>2.3</version>\n        <date>2026-10-20+02:00</date>\n        <author>RADCBR54</author>\n        <copyright>Copyright 2026 by Julius Blum GmbH, Industriestrasse 1, Hoechst, Austria</copyright>\n        <unit meter=\"0.001\" name=\"mm\"/>\n        <angularUnit>degree</angularUnit>\n        <country>PL</country>\n        <language>pl</language>\n        <parameters>\n            <parameter name=\"converterVersion\">\n                <value xsi:type=\"xs:string\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1.4.17 (core: 1.4.12.1)</value>\n            </parameter>\n        </parameters>\n    </head>\n    <scene>\n        <nodes>\n            <node>\n                <description>szuflady_barek</description>\n                <cabinetLinks>\n                    <cabinetLink referenceId=\"ID00001\">\n                        <description>szuflady_barek</description>\n                        <parameters>\n                            <parameter name=\"strengthtop\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">18</value>\n                            </parameter>\n                            <parameter name=\"gapbottom\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">2</value>\n                            </parameter>\n                            <parameter name=\"strengthbottom\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">18</value>\n                            </parameter>\n                            <parameter name=\"outerwidth\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">600</value>\n                            </parameter>\n                            <parameter name=\"cabinetbackdesign\">\n                                <value xsi:type=\"xs:string\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">layOn</value>\n                            </parameter>\n                            <parameter name=\"gapright\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">2</value>\n                            </parameter>\n                            <parameter name=\"strengthleft\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">18</value>\n                            </parameter>\n                            <parameter name=\"type\">\n                                <value xsi:type=\"xs:string\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">standard</value>\n                            </parameter>\n                            <parameter name=\"planningsystem\">\n                                <value xsi:type=\"xs:string\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">FREE</value>\n                            </parameter>\n                            <parameter name=\"cabinetbackengagement\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">0</value>\n                            </parameter>\n                            <parameter name=\"gaptop\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">0</value>\n                            </parameter>\n                            <parameter name=\"depth\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">600</value>\n                            </parameter>\n                            <parameter name=\"innerwidth\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">564</value>\n                            </parameter>\n                            <parameter name=\"strengthright\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">18</value>\n                            </parameter>\n                            <parameter name=\"gapfront\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">3</value>\n                            </parameter>\n                            <parameter name=\"gapleft\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">2</value>\n                            </parameter>\n                            <parameter name=\"innerdepth\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">597</value>\n                            </parameter>\n                            <parameter name=\"height\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">766</value>\n                            </parameter>\n                        </parameters>\n                    </cabinetLink>\n                </cabinetLinks>\n            </node>\n        </nodes>\n    </scene>\n    <library>\n        <components>\n            <component componentNumber=\"42635341\" modelKey=\"KO-SCH\" id=\"ID00004\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00016\" referenceId=\"ID00005\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 -90\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"49674604\" modelKey=\"KO-SCH\" id=\"ID00017\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00029\" referenceId=\"ID00005\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 90\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"48979330\" modelKey=\"B-CAP\" id=\"ID00030\"/>\n            <component componentNumber=\"43683002\" modelKey=\"B-CAP\" id=\"ID00031\"/>\n            <component componentNumber=\"46656016\" modelKey=\"ZARGE\" id=\"ID00032\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00038\" referenceId=\"ID00033\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 180\"/>\n                            <transformation translation=\"34.5 -34 21\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"44987305\" modelKey=\"ABD-ZA\" id=\"ID00039\"/>\n            <component componentNumber=\"43357035\" modelKey=\"ABD-KK\" id=\"ID00040\"/>\n            <component componentNumber=\"47037071\" modelKey=\"ZARGE\" id=\"ID00041\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00047\" referenceId=\"ID00033\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 180\"/>\n                            <transformation translation=\"-34.5 -34 21\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"48001794\" modelKey=\"FR-BEF\" id=\"ID00050\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00056\" referenceId=\"ID00051\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"-20.5 -20.5 37\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"47024656\" modelKey=\"FR-BEF\" id=\"ID00064\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00068\" referenceId=\"ID00065\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"-20.5 139.5 37\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"48437839\" modelKey=\"RUECKW\" id=\"ID00074\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00084\" referenceId=\"ID00075\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"36.5 140 47\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"47685974\" modelKey=\"RUECKW\" id=\"ID00085\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00095\" referenceId=\"ID00075\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"-36.5 140 47\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"48140883\" modelKey=\"FR-STA\" id=\"ID00096\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00102\" referenceId=\"ID00097\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"-95.5 -25 37\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"45355376\" modelKey=\"KO-SCH\" id=\"ID00111\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00121\" referenceId=\"ID00112\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 -90\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"43585221\" modelKey=\"KO-SCH\" id=\"ID00122\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00132\" referenceId=\"ID00112\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 90\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"45966840\" modelKey=\"RUECKW\" id=\"ID00165\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00171\" referenceId=\"ID00166\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"36.5 39 47\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n            <component componentNumber=\"41296815\" modelKey=\"RUECKW\" id=\"ID00172\">\n                <relatedMachiningGroupLinks>\n                    <machiningGroupLink id=\"ID00178\" referenceId=\"ID00166\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"-36.5 39 47\"/>\n                        </transformations>\n                    </machiningGroupLink>\n                </relatedMachiningGroupLinks>\n            </component>\n        </components>\n        <machiningGroups>\n            <machiningGroup id=\"ID00005\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00007\" referenceId=\"ID00006\">\n                        <transformations>\n                            <transformation translation=\"0 -18 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00009\" referenceId=\"ID00006\"/>\n                    <machiningLink id=\"ID00011\" referenceId=\"ID00006\">\n                        <transformations>\n                            <transformation translation=\"0 32 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00013\" referenceId=\"ID00006\">\n                        <transformations>\n                            <transformation translation=\"0 224 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00015\" referenceId=\"ID00006\">\n                        <transformations>\n                            <transformation translation=\"0 256 0\"/>\n                        </transformations>\n                    </machiningLink>\n                </machiningLinks>\n            </machiningGroup>\n            <machiningGroup id=\"ID00033\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00035\" referenceId=\"ID00034\"/>\n                    <machiningLink id=\"ID00037\" referenceId=\"ID00034\">\n                        <transformations>\n                            <transformation translation=\"0 256 0\"/>\n                        </transformations>\n                    </machiningLink>\n                </machiningLinks>\n            </machiningGroup>\n            <machiningGroup id=\"ID00051\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00053\" referenceId=\"ID00052\"/>\n                    <machiningLink id=\"ID00055\" referenceId=\"ID00052\">\n                        <transformations>\n                            <transformation translation=\"0 32 0\"/>\n                        </transformations>\n                    </machiningLink>\n                </machiningLinks>\n            </machiningGroup>\n            <machiningGroup id=\"ID00065\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00067\" referenceId=\"ID00052\"/>\n                </machiningLinks>\n            </machiningGroup>\n            <machiningGroup id=\"ID00075\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00077\" referenceId=\"ID00034\"/>\n                    <machiningLink id=\"ID00079\" referenceId=\"ID00034\">\n                        <transformations>\n                            <transformation translation=\"0 -32 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00081\" referenceId=\"ID00034\">\n                        <transformations>\n                            <transformation translation=\"0 -96 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00083\" referenceId=\"ID00034\">\n                        <transformations>\n                            <transformation translation=\"0 -128 0\"/>\n                        </transformations>\n                    </machiningLink>\n                </machiningLinks>\n            </machiningGroup>\n            <machiningGroup id=\"ID00097\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00099\" referenceId=\"ID00098\">\n                        <transformations>\n                            <transformation translation=\"16 0 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00101\" referenceId=\"ID00098\">\n                        <transformations>\n                            <transformation translation=\"-16 0 0\"/>\n                        </transformations>\n                    </machiningLink>\n                </machiningLinks>\n            </machiningGroup>\n            <machiningGroup id=\"ID00112\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00114\" referenceId=\"ID00006\"/>\n                    <machiningLink id=\"ID00116\" referenceId=\"ID00006\">\n                        <transformations>\n                            <transformation translation=\"0 32 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00118\" referenceId=\"ID00006\">\n                        <transformations>\n                            <transformation translation=\"0 224 0\"/>\n                        </transformations>\n                    </machiningLink>\n                    <machiningLink id=\"ID00120\" referenceId=\"ID00006\">\n                        <transformations>\n                            <transformation translation=\"0 256 0\"/>\n                        </transformations>\n                    </machiningLink>\n                </machiningLinks>\n            </machiningGroup>\n            <machiningGroup id=\"ID00166\">\n                <machiningLinks>\n                    <machiningLink id=\"ID00168\" referenceId=\"ID00034\"/>\n                    <machiningLink id=\"ID00170\" referenceId=\"ID00034\">\n                        <transformations>\n                            <transformation translation=\"0 -32 0\"/>\n                        </transformations>\n                    </machiningLink>\n                </machiningLinks>\n            </machiningGroup>\n        </machiningGroups>\n        <machinings>\n            <machining xsi:type=\"Drilling\" radius=\"2.5\" depth=\"12.0\" depthOrientation=\"0 0 -1\" id=\"ID00006\"/>\n            <machining xsi:type=\"Drilling\" radius=\"1.25\" depth=\"3.0\" depthOrientation=\"0 0 -1\" id=\"ID00034\"/>\n            <machining xsi:type=\"Drilling\" radius=\"5.0\" depth=\"12.0\" depthOrientation=\"0 0 -1\" id=\"ID00052\"/>\n            <machining xsi:type=\"Drilling\" radius=\"5.0\" depth=\"10.0\" depthOrientation=\"0 0 -1\" id=\"ID00098\"/>\n        </machinings>\n        <cabinetGroups/>\n        <cabinets>\n            <cabinet id=\"ID00001\" uid=\"5730284\">\n                <description>szuflady_barek</description>\n                <partLinks>\n                    <partLink referenceId=\"ID00268\" uid=\"ID00269\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 180\"/>\n                            <transformation translation=\"18 766 600\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00270\" uid=\"ID00271\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation translation=\"18 0 600\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00272\" uid=\"ID00273\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 -90\"/>\n                            <transformation translation=\"0 0 600\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00274\" uid=\"ID00275\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 90\"/>\n                            <transformation translation=\"600 0 600\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00276\" uid=\"ID00277\">\n                        <parameters>\n                            <parameter name=\"zone\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                            <parameter name=\"zonePosition\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                        </parameters>\n                        <transformations>\n                            <transformation translation=\"600 0 0\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00278\" uid=\"ID00279\">\n                        <parameters>\n                            <parameter name=\"zone\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                            <parameter name=\"zonePosition\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">3</value>\n                            </parameter>\n                        </parameters>\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"598 583.5 618\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00280\" uid=\"ID00281\">\n                        <parameters>\n                            <parameter name=\"zone\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                            <parameter name=\"zonePosition\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">2</value>\n                            </parameter>\n                        </parameters>\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"598 398 618\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00282\" uid=\"ID00283\">\n                        <parameters>\n                            <parameter name=\"zone\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                            <parameter name=\"zonePosition\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                        </parameters>\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"598 2 618\"/>\n                        </transformations>\n                    </partLink>\n                </partLinks>\n                <containerLinks>\n                    <containerLink referenceId=\"ID00002\">\n                        <transformations>\n                            <transformation translation=\"18 18 3\"/>\n                        </transformations>\n                    </containerLink>\n                    <containerLink referenceId=\"ID00109\">\n                        <transformations>\n                            <transformation translation=\"18 398 3\"/>\n                        </transformations>\n                    </containerLink>\n                    <containerLink referenceId=\"ID00192\">\n                        <transformations>\n                            <transformation translation=\"18 583.5 3\"/>\n                        </transformations>\n                    </containerLink>\n                </containerLinks>\n            </cabinet>\n        </cabinets>\n        <containers>\n            <container id=\"ID00002\">\n                <functionUnitLinks>\n                    <functionUnitLink referenceId=\"ID00003\">\n                        <parameters>\n                            <parameter name=\"zonePosition\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                            <parameter name=\"zone\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                        </parameters>\n                        <transformations>\n                            <transformation translation=\"0 54 560\"/>\n                        </transformations>\n                        <zone row=\"0\" column=\"0\"/>\n                    </functionUnitLink>\n                </functionUnitLinks>\n                <boundary xsi:type=\"Box\">\n                    <extent>564 209 597</extent>\n                </boundary>\n            </container>\n            <container id=\"ID00109\">\n                <functionUnitLinks>\n                    <functionUnitLink referenceId=\"ID00110\">\n                        <parameters>\n                            <parameter name=\"zonePosition\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">2</value>\n                            </parameter>\n                            <parameter name=\"zone\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                        </parameters>\n                        <transformations>\n                            <transformation translation=\"0 54 560\"/>\n                        </transformations>\n                        <zone row=\"1\" column=\"0\"/>\n                    </functionUnitLink>\n                </functionUnitLinks>\n                <boundary xsi:type=\"Box\">\n                    <extent>564 108 597</extent>\n                </boundary>\n            </container>\n            <container id=\"ID00192\">\n                <functionUnitLinks>\n                    <functionUnitLink referenceId=\"ID00193\">\n                        <parameters>\n                            <parameter name=\"zonePosition\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">3</value>\n                            </parameter>\n                            <parameter name=\"zone\">\n                                <value xsi:type=\"xs:int\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">1</value>\n                            </parameter>\n                        </parameters>\n                        <transformations>\n                            <transformation translation=\"0 54 560\"/>\n                        </transformations>\n                        <zone row=\"2\" column=\"0\"/>\n                    </functionUnitLink>\n                </functionUnitLinks>\n                <boundary xsi:type=\"Box\">\n                    <extent>564 108 597</extent>\n                </boundary>\n            </container>\n        </containers>\n        <parts>\n            <part modelKey=\"H-RUEW-BSys\" id=\"ID00103\">\n                <geometry xsi:type=\"Box\">\n                    <extent>-513 184 16</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00074\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"25.5 34 63\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00084\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00085\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"-538.5 34 63\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00095\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 0 -1\" floorOrientation=\"0 -1 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"ZUSCHN-BSys\" id=\"ID00106\">\n                <geometry xsi:type=\"Box\">\n                    <extent>-513 524 16</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00032\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 180\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"25.5 37 -18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00038\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00041\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 180\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"-538.5 37 -18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00047\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 -1 0\" floorOrientation=\"0 0 1\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"H-RUEW-BSys\" id=\"ID00186\">\n                <geometry xsi:type=\"Box\">\n                    <extent>-513 83 16</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00165\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"25.5 34 63\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00171\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00172\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"-538.5 34 63\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00178\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 0 -1\" floorOrientation=\"0 -1 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"KOB\" id=\"ID00268\">\n                <geometry xsi:type=\"Box\">\n                    <extent>-564 597 18</extent>\n                </geometry>\n                <drawingDetail frontOrientation=\"0 -1 0\" floorOrientation=\"0 0 1\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"KUB\" id=\"ID00270\">\n                <geometry xsi:type=\"Box\">\n                    <extent>564 597 18</extent>\n                </geometry>\n                <drawingDetail frontOrientation=\"0 -1 0\" floorOrientation=\"0 0 -1\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"KSL\" id=\"ID00272\">\n                <geometry xsi:type=\"Box\">\n                    <extent>-766 597 18</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00004\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 90\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"-72 37 18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00016\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00111\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 90\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"-452 37 18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00121\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00111\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 90\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"-637.5 37 18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00121\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 -1 0\" floorOrientation=\"1 0 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"KSR\" id=\"ID00274\">\n                <geometry xsi:type=\"Box\">\n                    <extent>766 597 18</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00017\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 -90\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"72 37 18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00029\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00122\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 -90\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"452 37 18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00132\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00122\">\n                            <transformations>\n                                <transformation rotation=\"0 0 1 -90\"/>\n                                <transformation rotation=\"1 0 0 90\"/>\n                                <transformation translation=\"637.5 37 18\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00132\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 -1 0\" floorOrientation=\"-1 0 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"KRW\" id=\"ID00276\">\n                <geometry xsi:type=\"Box\">\n                    <extent>-600 766 3</extent>\n                </geometry>\n                <drawingDetail frontOrientation=\"0 0 1\" floorOrientation=\"0 -1 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"H-FRON-BSys\" id=\"ID00278\">\n                <geometry xsi:type=\"Box\">\n                    <extent>596 182.5 18</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00050\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"539 54 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00056\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00050\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"16 54 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00056\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 0 -1\" floorOrientation=\"0 -1 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"H-FRON-BSys\" id=\"ID00280\">\n                <geometry xsi:type=\"Box\">\n                    <extent>596 182.5 18</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00050\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"539 54 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00056\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00050\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"16 54 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00056\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00096\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"202.5 43.5 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00102\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 0 -1\" floorOrientation=\"0 -1 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n            <part modelKey=\"H-FRON-BSys\" id=\"ID00282\">\n                <geometry xsi:type=\"Box\">\n                    <extent>596 366 18</extent>\n                </geometry>\n                <inheritedMachinings>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00050\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"539 70 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00056\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00050\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"16 70 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00056\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00064\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"539 70 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00068\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00064\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"16 70 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00068\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                    <inheritedMachining>\n                        <componentLink referenceId=\"ID00096\">\n                            <transformations>\n                                <transformation rotation=\"0 1 0 180\"/>\n                                <transformation translation=\"202.5 59.5 55\"/>\n                            </transformations>\n                        </componentLink>\n                        <machiningGroupLinkReferences>\n                            <machiningGroupLinkReference referenceId=\"ID00102\"/>\n                        </machiningGroupLinkReferences>\n                    </inheritedMachining>\n                </inheritedMachinings>\n                <drawingDetail frontOrientation=\"0 0 -1\" floorOrientation=\"0 -1 0\"/>\n                <material xsi:type=\"WoodMaterial\" name=\"wood\"/>\n            </part>\n        </parts>\n        <functionUnits>\n            <functionUnit id=\"ID00003\" uid=\"27152190\">\n                <description>MERIVOBOX antracyt mat | Szuflada | modular, wysokość E, z BOXCAP | Bez organizacji | 70 kg | Długość prowadnicy kieszeniowej (NL) = 550 mm</description>\n                <articleLinks/>\n                <partLinks>\n                    <partLink referenceId=\"ID00103\" uid=\"ID00105\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"25.5 -34 -487\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00106\" uid=\"ID00108\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 180\"/>\n                            <transformation translation=\"25.5 -18 37\"/>\n                        </transformations>\n                    </partLink>\n                </partLinks>\n                <componentLinks>\n                    <componentLink referenceId=\"ID00004\"/>\n                    <componentLink referenceId=\"ID00017\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00030\"/>\n                    <componentLink referenceId=\"ID00031\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00032\"/>\n                    <componentLink referenceId=\"ID00039\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"0 0 8.44\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00040\">\n                        <transformations>\n                            <transformation translation=\"6.9 -42.1 -15.5\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00041\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00039\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00040\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"557.1 -42.1 -15.5\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00050\">\n                        <transformations>\n                            <transformation translation=\"41 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00050\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00064\">\n                        <transformations>\n                            <transformation translation=\"41 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00064\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00074\">\n                        <transformations>\n                            <transformation translation=\"0 0 -550\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00085\">\n                        <transformations>\n                            <transformation translation=\"564 0 -550\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00096\">\n                        <transformations>\n                            <transformation translation=\"377.5 -10.5 0\"/>\n                        </transformations>\n                    </componentLink>\n                </componentLinks>\n            </functionUnit>\n            <functionUnit id=\"ID00110\" uid=\"27152188\">\n                <description>MERIVOBOX antracyt mat | Szuflada | Wysokość M | Bez organizacji | 40 kg | Długość prowadnicy kieszeniowej (NL) = 550 mm</description>\n                <articleLinks/>\n                <partLinks>\n                    <partLink referenceId=\"ID00186\" uid=\"ID00188\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"25.5 -34 -487\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00106\" uid=\"ID00191\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 180\"/>\n                            <transformation translation=\"25.5 -18 37\"/>\n                        </transformations>\n                    </partLink>\n                </partLinks>\n                <componentLinks>\n                    <componentLink referenceId=\"ID00111\"/>\n                    <componentLink referenceId=\"ID00122\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00032\"/>\n                    <componentLink referenceId=\"ID00039\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"0 0 8.44\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00040\">\n                        <transformations>\n                            <transformation translation=\"6.9 -42.1 -15.5\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00041\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00039\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00040\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"557.1 -42.1 -15.5\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00050\">\n                        <transformations>\n                            <transformation translation=\"41 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00050\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00165\">\n                        <transformations>\n                            <transformation translation=\"0 0 -550\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00172\">\n                        <transformations>\n                            <transformation translation=\"564 0 -550\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00096\">\n                        <transformations>\n                            <transformation translation=\"377.5 -10.5 0\"/>\n                        </transformations>\n                    </componentLink>\n                </componentLinks>\n            </functionUnit>\n            <functionUnit id=\"ID00193\" uid=\"27152189\">\n                <description>MERIVOBOX antracyt mat | Szuflada | Wysokość M | Bez organizacji | 40 kg | Długość prowadnicy kieszeniowej (NL) = 550 mm</description>\n                <articleLinks/>\n                <partLinks>\n                    <partLink referenceId=\"ID00186\" uid=\"ID00264\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"25.5 -34 -487\"/>\n                        </transformations>\n                    </partLink>\n                    <partLink referenceId=\"ID00106\" uid=\"ID00267\">\n                        <transformations>\n                            <transformation rotation=\"1 0 0 -90\"/>\n                            <transformation rotation=\"0 0 1 180\"/>\n                            <transformation translation=\"25.5 -18 37\"/>\n                        </transformations>\n                    </partLink>\n                </partLinks>\n                <componentLinks>\n                    <componentLink referenceId=\"ID00111\"/>\n                    <componentLink referenceId=\"ID00122\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00032\"/>\n                    <componentLink referenceId=\"ID00039\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"0 0 8.44\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00040\">\n                        <transformations>\n                            <transformation translation=\"6.9 -42.1 -15.5\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00041\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00039\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00040\">\n                        <transformations>\n                            <transformation rotation=\"0 1 0 180\"/>\n                            <transformation translation=\"557.1 -42.1 -15.5\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00050\">\n                        <transformations>\n                            <transformation translation=\"41 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00050\">\n                        <transformations>\n                            <transformation translation=\"564 0 0\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00165\">\n                        <transformations>\n                            <transformation translation=\"0 0 -550\"/>\n                        </transformations>\n                    </componentLink>\n                    <componentLink referenceId=\"ID00172\">\n                        <transformations>\n                            <transformation translation=\"564 0 -550\"/>\n                        </transformations>\n                    </componentLink>\n                </componentLinks>\n            </functionUnit>\n        </functionUnits>\n        <articles/>\n    </library>\n</bxf>"}]};
+$('przyklad').onclick = () => run(JSON.stringify(SAMPLE));
+window.BlumKonwerter = { convertText: (t, f) => { parseText(t, f); return convertText(); }, convertTexts: l => { DATA = null; l.forEach((t, i) => parseText(t, 'f', i > 0)); return convertText(); } };
+run(JSON.stringify(SAMPLE));
+</script>
+
+</body></html>
