@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rozkład ręczny płyt</title>
+<style>
+/* Układ: jedna kolumna robocza: wczytaj plik, zobacz podsumowanie, pobierz pary CSV (formatki + nawierty) dla każdej płyty. */
+:root {
+  --bg: #f3f4f1; --panel: #ffffff; --fg: #1d2420; --muted: #5d675f; --line: #d9ddd5;
+  --accent: #0b6b57; --accent-fg: #ffffff; --accent-soft: #dcefe9;
+  --warn: #8a5a00; --warn-soft: #fbf0d4; --err: #a12626; --err-soft: #f8e0e0;
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #151a17; --panel: #1e2521; --fg: #e6ebe7; --muted: #9aa69d; --line: #333d37;
+  --accent: #4fc3a5; --accent-fg: #0c1511; --accent-soft: #1d3a32;
+  --warn: #e3b25a; --warn-soft: #3a2f16; --err: #f08a8a; --err-soft: #3d1f1f; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #151a17; --panel: #1e2521; --fg: #e6ebe7; --muted: #9aa69d; --line: #333d37;
+  --accent: #4fc3a5; --accent-fg: #0c1511; --accent-soft: #1d3a32;
+  --warn: #e3b25a; --warn-soft: #3a2f16; --err: #f08a8a; --err-soft: #3d1f1f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.5;
+  padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+#wynik { display: flex; flex-direction: column; gap: 20px; }
+main { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 16px; margin: 0; }
+p { margin: 0; }
+.lead { color: var(--muted); max-width: 65ch; margin-top: 6px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.drop { border: 2px dashed var(--line); border-radius: 6px; padding: 26px 16px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button, .btn { font: inherit; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 7px 13px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type=file] { max-width: 100%; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.stats b { font-variant-numeric: tabular-nums; }
+.file { border: 1px solid var(--line); border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.file header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; }
+.tag { font-size: 12px; background: var(--accent-soft); color: var(--accent); padding: 1px 8px; border-radius: 10px; font-weight: 600; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+td.name { font-family: var(--mono); font-size: 12.5px; }
+.note { border-radius: 6px; padding: 10px 12px; font-size: 13.5px; }
+.note.warn { background: var(--warn-soft); color: var(--warn); }
+.note.err { background: var(--err-soft); color: var(--err); }
+details summary { cursor: pointer; color: var(--muted); }
+textarea { width: 100%; min-height: 120px; font-family: var(--mono); font-size: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 8px; }
+ul.warns { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
+ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+@media (prefers-reduced-motion: no-preference) { button { transition: border-color .15s; } }
+main { max-width: 1240px; }
+.boardwrap { position: relative; touch-action: none; }
+#board { width: 100%; height: auto; max-height: 78vh; display: block; background: var(--bg); border-radius: 4px; touch-action: none; user-select: none; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+.stage { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+.side { position: sticky; top: 8px; }
+.palette { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; min-height: 120px; max-height: 72vh; overflow-y: auto; padding: 10px; border: 2px dashed var(--line); border-radius: 6px; }
+.palette.over { border-color: var(--err); background: var(--err-soft); }
+.chip { touch-action: none; user-select: none; cursor: grab; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--fg); border-radius: 5px; padding: 6px 10px; font-size: 13px; line-height: 1.3; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
+.chip b { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.chip .d { font-variant-numeric: tabular-nums; color: var(--muted); }
+.chip .x { color: var(--accent); font-weight: 700; }
+.settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.settings label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.settings input { font: inherit; font-size: 15px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--fg); width: 100%; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 38px; }
+.meter { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); }
+.meter span { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
+.legend i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: 2px; }
+#ghostHint { position: fixed; pointer-events: none; z-index: 10; font-size: 12px; background: var(--fg); color: var(--bg); padding: 2px 6px; border-radius: 4px; display: none; }
+body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+@media (max-width: 820px) { .stage { grid-template-columns: minmax(0, 1fr); } .side { position: static; } .palette { max-height: 26vh; min-height: 60px; } }
+@media (max-width: 600px) { .settings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <p class="small"><a href="./" style="color:var(--accent)">← Konwerter Blum na meble.pl</a></p>
+    <h1>Rozkład ręczny płyt</h1>
+    <p class="lead">Przeciągnij formatki na płytę tak, żeby dekor przechodził między elementami. Puste miejsca wypełnia „optymalizacja”: kawałki, które trafią do CSV jako zwykłe formatki, żeby z płyty nic nie zostało do dowolnego ułożenia.</p>
+  </div>
+
+  <section class="panel" id="loadPanel" aria-label="Dane">
+    <div class="row">
+      <label class="btn" for="pliki">Wczytaj CSV formatek</label>
+      <input type="file" id="pliki" accept=".csv" multiple hidden>
+      <button type="button" id="przyklad">Przykład</button>
+      <span class="muted small" id="zrodlo"></span>
+    </div>
+    <p class="muted small">Najprościej: w konwerterze kliknij „Rozkład ręczny”. Możesz też wczytać tutaj pliki formatek z konwertera (np. <code>blum_korpusy_18.csv</code>, razem z <code>_nawierty.csv</code>).</p>
+  </section>
+
+  <section class="panel" id="work" hidden>
+    <div class="tabs" id="groups" role="group" aria-label="Rodzaj płyty"></div>
+    <details>
+      <summary>Ustawienia płyty i cięcia</summary>
+      <div class="settings" style="margin-top:10px">
+        <label>Długość płyty (wzdłuż słojów) [mm]<input id="sL" type="number" value="2800"></label>
+        <label>Szerokość płyty [mm]<input id="sW" type="number" value="2070"></label>
+        <label>Wyrównanie brzegu (z każdej strony) [mm]<input id="sT" type="number" value="15"></label>
+        <label>Rzaz piły meble.pl [mm]<input id="sK" type="number" value="4" step="0.1"></label>
+        <label>Najmniejszy kawałek do zamówienia [mm]<input id="sM" type="number" value="70"></label>
+      </div>
+      <p class="muted small" style="margin-top:8px">Wyrównanie 15 mm jest w formularzu meble.pl (<code>plyta_wyrownanie_gr</code>). Rzaz piły to założenie: zapytaj meble.pl i popraw. Słoje płyty biegną wzdłuż długości.</p>
+    </details>
+    <div class="row" style="justify-content:space-between">
+      <div class="tabs" id="boards" role="group" aria-label="Płyty"></div>
+      <div class="row">
+        <button type="button" id="fillBtn" class="primary">Wypełnij optymalizacją</button>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="side">
+        <h2 style="margin-bottom:8px">Do ułożenia <span class="muted small" id="leftCount"></span></h2>
+        <div class="palette" id="palette"></div>
+      </div>
+      <div class="boardwrap"><svg id="board" role="img" aria-label="Płyta z ułożonymi formatkami"></svg></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--accent-soft);border:1px solid var(--accent)"></i>formatka</span>
+      <span><i style="background:repeating-linear-gradient(45deg,var(--warn-soft) 0 3px,transparent 3px 6px);border:1px solid var(--warn)"></i>optymalizacja (do CSV)</span>
+      <span><i style="background:repeating-linear-gradient(45deg,var(--err-soft) 0 3px,transparent 3px 6px);border:1px solid var(--err)"></i>odpad (za mały kawałek)</span>
+      <span>— — słoje</span>
+    </div>
+    <div class="toolbar" id="toolbar"><span class="muted small">Kliknij formatkę na płycie, żeby ją obrócić albo zdjąć. Przeciągnij ją z powrotem na listę, żeby zdjąć.</span></div>
+    <div>
+      <div class="meter" id="meter"></div>
+      <div class="stats small" id="stats" style="margin-top:6px"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="exportPanel" hidden>
+    <h2>Eksport do meble.pl</h2>
+    <p class="muted small">CSV formatek = oryginalne formatki w tej samej kolejności (numery w pliku nawiertów się zgadzają) + kawałki „optymalizacja” na końcu, bez oklejania. Formatki, których nie ułożysz, i tak trafią do pliku, a meble.pl ułoży je po swojemu.</p>
+    <div id="exports" style="display:flex;flex-direction:column;gap:12px"></div>
+  </section>
+</main>
+<div id="ghostHint"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fnum = v => (Math.round(v * 10) / 10).toString();
+const NS = 'http://www.w3.org/2000/svg';
+const HEADER = 'Nazwa (nie wplywa na rozkroj);Szerokosc;Oklejanie szerokosci;Wysokosc;Oklejanie wysokosc;Grubosc plyty;Ilosc sztuk;Sloje [0 = bez znaczenia / 1 = po drugim wymiarze (po wysokosci) /  2 lub puste = po pierwszym wymiarze (po szerokosci) ]\n';
+const GRN = { fronty: 'Fronty', korpusy: 'Korpusy', szuflady: 'Szuflady' };
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+
+let G = [], cur = 0, sel = null, SIG = '';
+const S = () => ({ L: +$('sL').value || 2800, W: +$('sW').value || 2070, T: +$('sT').value || 0, K: +$('sK').value || 0, M: +$('sM').value || 0 });
+
+/* ---------- dane ---------- */
+function parseFormatki(text) {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim());
+  return lines.slice(1).map(l => { const c = l.split(';'); return { name: c[0], w: parseFloat(c[1]), h: parseFloat(c[3]), t: parseFloat(c[5]), n: parseInt(c[6], 10) || 1, sloje: (c[7] ?? '').trim() === '' ? 2 : +c[7] }; })
+    .filter(r => r.w > 0 && r.h > 0);
+}
+function setData(files, label) {
+  G = files.map(f => {
+    const items = f.items.map((it, i) => ({ ...it, idx: i }));
+    const inst = []; items.forEach(it => { for (let k = 0; k < it.n; k++) inst.push({ id: it.idx + '-' + k, it }); });
+    return { key: f.base, label: (GRN[f.grupa] || f.grupa || f.base) + ' ' + f.t + ' mm', t: f.t, base: f.base, formatki: f.formatki, nawierty: f.nawierty || '', items, inst, boards: [{ placed: [] }], b: 0, fill: false };
+  });
+  SIG = 'rozklad_uklad:' + G.map(g => g.base + ':' + g.inst.length).join('|');
+  const saved = store.get(SIG);
+  if (saved) G.forEach(g => { const s = saved[g.base]; if (s) { g.boards = s.boards.length ? s.boards : [{ placed: [] }]; g.fill = !!s.fill; } });
+  cur = 0; sel = null;
+  $('zrodlo').textContent = label;
+  $('work').hidden = $('exportPanel').hidden = !G.length;
+  renderAll();
+}
+function save() { const o = {}; G.forEach(g => o[g.base] = { boards: g.boards, fill: g.fill }); store.set(SIG, o); }
+
+/* ---------- geometria ---------- */
+const g = () => G[cur], B = () => g().boards[g().b];
+const instById = (gr, id) => gr.inst.find(i => i.id === id);
+const canRot = it => it.sloje === 0;
+const defRot = it => it.sloje === 1 ? 1 : 0;
+const dims = (it, rot) => rot ? [it.h, it.w] : [it.w, it.h];
+function rectOf(p, gr = g()) { const it = instById(gr, p.id).it, [w, h] = dims(it, p.rot); return { x: p.x, y: p.y, w, h }; }
+function collides(r, others) { const { K } = S(), e = 0.01; return others.some(o => r.x < o.x + o.w + K - e && o.x < r.x + r.w + K - e && r.y < o.y + o.h + K - e && o.y < r.y + r.h + K - e); }
+function inside(r) { const { L, W, T } = S(), e = 0.01; return r.x >= T - e && r.y >= T - e && r.x + r.w <= L - T + e && r.y + r.h <= W - T + e; }
+function snap(r, others) {
+  const { L, W, T, K } = S(), thr = Math.max(L, W) * 0.012;
+  const xs = [T, L - T - r.w], ys = [T, W - T - r.h];
+  for (const o of others) { xs.push(o.x + o.w + K, o.x - K - r.w, o.x, o.x + o.w - r.w); ys.push(o.y + o.h + K, o.y - K - r.h, o.y, o.y + o.h - r.h); }
+  const best = (v, c) => { let b = v, d = thr; for (const x of c) if (Math.abs(x - v) < d) { d = Math.abs(x - v); b = x; } return b; };
+  return { ...r, x: best(r.x, xs), y: best(r.y, ys) };
+}
+/* wolne miejsce -> prostokąty optymalizacji (siatka z krawędzi formatek + rzaz) */
+function fillers(board, gr = g()) {
+  const { L, W, T, K, M } = S(), x0 = T, y0 = T, x1 = L - T, y1 = W - T;
+  const rs = board.placed.map(p => rectOf(p, gr)).map(r => ({ x: r.x, y: r.y, X: Math.min(x1, r.x + r.w + K), Y: Math.min(y1, r.y + r.h + K) }));
+  const uniq = a => [...new Set(a.map(v => Math.round(v * 100) / 100))].sort((p, q) => p - q);
+  const xs = uniq([x0, x1, ...rs.flatMap(r => [r.x, r.X])].filter(v => v >= x0 && v <= x1));
+  const ys = uniq([y0, y1, ...rs.flatMap(r => [r.y, r.Y])].filter(v => v >= y0 && v <= y1));
+  const nx = xs.length - 1, ny = ys.length - 1, occ = [], used = [];
+  for (let j = 0; j < ny; j++) { occ.push([]); used.push([]); for (let i = 0; i < nx; i++) { const cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2; occ[j].push(rs.some(r => cx > r.x && cx < r.X && cy > r.y && cy < r.Y)); used[j].push(false); } }
+  const out = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (occ[j][i] || used[j][i]) continue;
+    let i2 = i; while (i2 + 1 < nx && !occ[j][i2 + 1] && !used[j][i2 + 1]) i2++;
+    let j2 = j; outer: while (j2 + 1 < ny) { for (let k = i; k <= i2; k++) if (occ[j2 + 1][k] || used[j2 + 1][k]) break outer; j2++; }
+    for (let jj = j; jj <= j2; jj++) for (let k = i; k <= i2; k++) used[jj][k] = true;
+    const fx = xs[i], fy = ys[j], fX = xs[i2 + 1], fY = ys[j2 + 1];
+    const w = fX - fx - (fX < x1 - 0.01 ? K : 0), h = fY - fy - (fY < y1 - 0.01 ? K : 0);
+    if (w <= 0.5 || h <= 0.5) continue;
+    out.push({ x: fx, y: fy, w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10, ok: w >= M && h >= M });
+  }
+  return out;
+}
+
+/* ---------- rysowanie ---------- */
+function renderAll() { renderGroups(); renderBoards(); draw(); renderPalette(); renderStats(); renderToolbar(); renderExports(); }
+function renderGroups() {
+  $('groups').innerHTML = G.map((gr, i) => `<button type="button" data-g="${i}" aria-pressed="${i === cur}">${esc(gr.label)}</button>`).join('');
+}
+function renderBoards() {
+  const gr = g(); if (!gr) return;
+  $('boards').innerHTML = gr.boards.map((b, i) => `<button type="button" data-b="${i}" aria-pressed="${i === gr.b}">Płyta ${i + 1}${b.placed.length ? ' · ' + b.placed.length : ''}</button>`).join('') +
+    `<button type="button" id="addBoard">+ Płyta</button>` + (gr.boards.length > 1 && !B().placed.length ? `<button type="button" id="delBoard">Usuń pustą</button>` : '');
+  $('fillBtn').textContent = gr.fill ? 'Ukryj optymalizację' : 'Wypełnij optymalizacją';
+}
+function draw(ghost) {
+  const gr = g(); if (!gr) return;
+  const { L, W, T } = S(), svg = $('board'), m = Math.max(L, W) * 0.025, fs = Math.max(L, W) / 70;
+  svg.setAttribute('viewBox', `${-m} ${-m} ${L + 2 * m} ${W + 2 * m}`);
+  let h = `<defs><pattern id="hatchO" width="${fs}" height="${fs}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs}" height="${fs}" fill="var(--warn-soft)"/><line x1="0" y1="0" x2="0" y2="${fs}" stroke="var(--warn)" stroke-width="${fs * .15}"/></pattern>
+  <pattern id="hatchE" width="${fs}" height="${fs}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs}" height="${fs}" fill="var(--err-soft)"/><line x1="0" y1="0" x2="0" y2="${fs}" stroke="var(--err)" stroke-width="${fs * .15}"/></pattern></defs>`;
+  h += `<rect x="0" y="0" width="${L}" height="${W}" fill="var(--panel)" stroke="var(--fg)" stroke-width="${fs * .12}"/>`;
+  for (let y = W / 12; y < W; y += W / 12) h += `<line x1="${T}" x2="${L - T}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="${fs * .08}" stroke-dasharray="${fs * 1.5} ${fs}"/>`;
+  h += `<rect x="${T}" y="${T}" width="${L - 2 * T}" height="${W - 2 * T}" fill="none" stroke="var(--muted)" stroke-width="${fs * .06}" stroke-dasharray="${fs * .4}"/>`;
+  if (gr.fill) for (const f of fillers(B())) h += `<g><rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" fill="url(#${f.ok ? 'hatchO' : 'hatchE'})" stroke="var(--${f.ok ? 'warn' : 'err'})" stroke-width="${fs * .08}"/>${label(f, f.ok ? 'optymalizacja' : 'odpad', fs, f.ok ? 'var(--warn)' : 'var(--err)')}</g>`;
+  for (const p of B().placed) {
+    if (ghost && ghost.moving === p.id) continue;
+    const r = rectOf(p), it = instById(gr, p.id).it;
+    h += `<g data-p="${esc(p.id)}" style="cursor:grab"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="${fs * (sel === p.id ? .35 : .12)}"/>${label(r, it.name, fs, 'var(--fg)')}</g>`;
+  }
+  if (ghost && ghost.r) h += `<rect x="${ghost.r.x}" y="${ghost.r.y}" width="${ghost.r.w}" height="${ghost.r.h}" fill="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" fill-opacity=".35" stroke="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" stroke-width="${fs * .15}" pointer-events="none"/>`;
+  h += `<text x="0" y="${W + m * .75}" font-size="${fs}" fill="var(--muted)">${fnum(L)} × ${fnum(W)} mm · słoje →</text>`;
+  svg.innerHTML = h;
+}
+function label(r, name, fs, col) {
+  const small = Math.min(r.w, r.h) < fs * 2.4, f = Math.min(fs, r.w / 6, r.h / 2.6); if (f < fs * .35) return '';
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dim = `${fnum(r.w)} × ${fnum(r.h)}`;
+  const nm = name.length * f * .55 > r.w ? name.slice(0, Math.max(3, Math.floor(r.w / (f * .55)) - 1)) + '…' : name;
+  return small ? `<text x="${cx}" y="${cy}" font-size="${f}" text-anchor="middle" dominant-baseline="middle" fill="${col}" pointer-events="none">${esc(dim)}</text>`
+    : `<text x="${cx}" y="${cy - f * .55}" font-size="${f}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-weight="600" pointer-events="none">${esc(nm)}</text><text x="${cx}" y="${cy + f * .65}" font-size="${f * .9}" text-anchor="middle" dominant-baseline="middle" fill="${col}" pointer-events="none">${esc(dim)}</text>`;
+}
+function placedIds(gr = g()) { const s = new Set(); gr.boards.forEach(b => b.placed.forEach(p => s.add(p.id))); return s; }
+function renderPalette() {
+  const gr = g(); if (!gr) return; const used = placedIds();
+  const left = gr.items.map(it => ({ it, ids: gr.inst.filter(i => i.it === it && !used.has(i.id)).map(i => i.id) })).filter(x => x.ids.length);
+  $('leftCount').textContent = left.length ? `(${left.reduce((s, x) => s + x.ids.length, 0)} szt.)` : '— wszystko ułożone';
+  $('palette').innerHTML = left.map(x => `<div class="chip" data-id="${esc(x.ids[0])}" title="Przeciągnij na płytę"><b>${esc(x.it.name)}</b><span class="d">${fnum(x.it.w)} × ${fnum(x.it.h)} ${x.it.sloje === 0 ? '· obrót' : x.it.sloje === 1 ? '· słoje ↕' : '· słoje ↔'} ${x.ids.length > 1 ? `<span class="x">×${x.ids.length}</span>` : ''}</span></div>`).join('') || '<span class="muted small">Pusto. Przeciągnij tu formatkę z płyty, żeby ją zdjąć.</span>';
+}
+function boardStats(b, gr = g()) {
+  const { L, W, T } = S(), A = (L - 2 * T) * (W - 2 * T);
+  const parts = b.placed.reduce((s, p) => { const r = rectOf(p, gr); return s + r.w * r.h; }, 0);
+  const fl = gr.fill ? fillers(b, gr) : [], opt = fl.filter(f => f.ok).reduce((s, f) => s + f.w * f.h, 0), odp = fl.filter(f => !f.ok).reduce((s, f) => s + f.w * f.h, 0);
+  return { A, parts, opt, odp, rest: Math.max(0, A - parts - opt - odp), fl };
+}
+function renderStats() {
+  const gr = g(); if (!gr) return; const s = boardStats(B()), pc = v => (100 * v / s.A);
+  $('meter').innerHTML = `<span style="width:${pc(s.parts)}%;background:var(--accent)"></span><span style="width:${pc(s.opt)}%;background:var(--warn)"></span><span style="width:${pc(s.odp)}%;background:var(--err)"></span>`;
+  $('stats').innerHTML = `<span>Formatki: <b>${pc(s.parts).toFixed(1)}%</b></span>` + (gr.fill ? `<span>Optymalizacja: <b>${pc(s.opt).toFixed(1)}%</b> (${s.fl.filter(f => f.ok).length} szt.)</span><span>Odpad: <b>${pc(s.odp).toFixed(1)}%</b></span><span>Rzazy: <b>${pc(s.rest).toFixed(1)}%</b></span>` : `<span>Wolne: <b>${pc(s.A - s.parts).toFixed(1)}%</b></span>`);
+}
+function renderToolbar() {
+  const tb = $('toolbar'), p = sel && B().placed.find(q => q.id === sel);
+  if (!p) { tb.innerHTML = '<span class="muted small">Kliknij formatkę na płycie, żeby ją obrócić albo zdjąć. Przeciągnij ją z powrotem na listę, żeby zdjąć.</span>'; return; }
+  const it = instById(g(), p.id).it, r = rectOf(p);
+  tb.innerHTML = `<b>${esc(it.name)}</b><span class="muted small">${fnum(r.w)} × ${fnum(r.h)} · x ${fnum(r.x)} y ${fnum(r.y)}</span>` +
+    (canRot(it) ? `<button type="button" id="rotBtn">Obróć (R)</button>` : `<span class="muted small">bez obrotu — słoje</span>`) + `<button type="button" id="delBtn">Zdejmij (Del)</button>`;
+}
+function renderExports() {
+  $('exports').innerHTML = G.map((gr, i) => {
+    const fl = gr.fill ? gr.boards.flatMap(b => fillers(b, gr).filter(f => f.ok)) : [];
+    const nPl = placedIds(gr).size;
+    return `<div class="file"><header><h2>${esc(gr.label)}</h2><span class="muted small">${gr.boards.length} płyt · ułożone ${nPl}/${gr.inst.length} · optymalizacja ${fl.length} szt.</span></header>
+    <div class="row"><button type="button" data-ex="${i}" data-k="f">Pobierz ${esc(gr.base)}.csv</button><button type="button" data-ex="${i}" data-k="fc">Kopiuj formatki</button>${gr.nawierty ? `<button type="button" data-ex="${i}" data-k="n">Pobierz ${esc(gr.base)}_nawierty.csv</button>` : ''}<button type="button" data-ex="${i}" data-k="p">Plan rozkroju (SVG)</button></div></div>`;
+  }).join('');
+}
+
+/* ---------- eksport ---------- */
+function csvFor(gr) {
+  let txt = (gr.formatki || HEADER + gr.items.map(it => `${it.name};${fnum(it.w)};=;${fnum(it.h)};=;${gr.t};${it.n};${it.sloje}`).join('\n') + '\n').replace(/^﻿/, '');
+  if (!txt.endsWith('\n')) txt += '\n';
+  if (!gr.fill) return txt;
+  const cnt = new Map();
+  gr.boards.forEach(b => fillers(b, gr).filter(f => f.ok).forEach(f => { const k = f.w + 'x' + f.h; cnt.set(k, (cnt.get(k) || 0) + 1); }));
+  let n = 0; for (const [k, c] of cnt) { const [w, h] = k.split('x'); txt += `optymalizacja ${++n};${w};;${h};;${gr.t};${c};2\n`; }
+  return txt;
+}
+function planSvg(gr) {
+  const { L, W } = S(), gap = W * 0.12; let h = '';
+  gr.boards.forEach((b, i) => {
+    const oy = i * (W + gap); h += `<g transform="translate(0 ${oy})"><text x="0" y="-20" font-size="40" font-family="Arial">${esc(gr.label)} · płyta ${i + 1}</text><rect width="${L}" height="${W}" fill="#fff" stroke="#000" stroke-width="3"/>`;
+    if (gr.fill) for (const f of fillers(b, gr)) h += `<rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" fill="${f.ok ? '#fbf0d4' : '#f8e0e0'}" stroke="#8a5a00" stroke-width="2"/><text x="${f.x + f.w / 2}" y="${f.y + f.h / 2}" font-size="22" text-anchor="middle" font-family="Arial">${f.ok ? 'opt.' : 'odpad'} ${fnum(f.w)}×${fnum(f.h)}</text>`;
+    for (const p of b.placed) { const r = rectOf(p, gr), it = instById(gr, p.id).it; h += `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#dcefe9" stroke="#0b6b57" stroke-width="3"/><text x="${r.x + r.w / 2}" y="${r.y + r.h / 2 - 8}" font-size="26" text-anchor="middle" font-family="Arial" font-weight="bold">${esc(it.name)}</text><text x="${r.x + r.w / 2}" y="${r.y + r.h / 2 + 24}" font-size="22" text-anchor="middle" font-family="Arial">${fnum(r.w)}×${fnum(r.h)} · x${fnum(r.x)} y${fnum(r.y)}</text>`; }
+    h += '</g>';
+  });
+  return `<svg xmlns="${NS}" viewBox="-20 -80 ${L + 40} ${gr.boards.length * (W + gap) + 40}" width="${(L + 40) / 4}">${h}</svg>`;
+}
+function download(name, text, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([type.includes('csv') ? '﻿' + text : text], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- przeciąganie ---------- */
+let drag = null;
+const svgPt = e => { const svg = $('board'), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+const overEl = (e, el) => { const r = el.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+function startDrag(e, id, fromBoard) {
+  const gr = g(), it = instById(gr, id).it, p = fromBoard ? B().placed.find(q => q.id === id) : null;
+  const rot = p ? p.rot : defRot(it), [w, h] = dims(it, rot);
+  let dx = w / 2, dy = h / 2;
+  if (p) { const q = svgPt(e); dx = q.x - p.x; dy = q.y - p.y; }
+  drag = { id, rot, w, h, dx, dy, fromBoard, sx: e.clientX, sy: e.clientY, moved: false, r: null, ok: false };
+  document.body.classList.add('dragging'); window.getSelection()?.removeAllRanges();
+  e.preventDefault();
+}
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+  drag.moved = true;
+  const hint = $('ghostHint'), overB = overEl(e, $('board'));
+  $('palette').classList.toggle('over', drag.fromBoard && overEl(e, $('palette')));
+  if (overB) {
+    const q = svgPt(e), others = B().placed.filter(p => p.id !== drag.id).map(p => rectOf(p));
+    const r = snap({ x: q.x - drag.dx, y: q.y - drag.dy, w: drag.w, h: drag.h }, others);
+    drag.r = r; drag.ok = inside(r) && !collides(r, others);
+    hint.style.display = 'block'; hint.style.left = (e.clientX + 14) + 'px'; hint.style.top = (e.clientY + 14) + 'px';
+    hint.textContent = drag.ok ? `x ${fnum(r.x)}  y ${fnum(r.y)}` : (inside(r) ? 'koliduje (z rzazem)' : 'poza płytą');
+  } else { drag.r = null; hint.style.display = 'none'; }
+  draw({ r: drag.r, ok: drag.ok, moving: drag.fromBoard ? drag.id : null });
+});
+document.addEventListener('pointerup', e => {
+  if (!drag) return; const d = drag; drag = null; document.body.classList.remove('dragging'); $('ghostHint').style.display = 'none'; $('palette').classList.remove('over');
+  const b = B();
+  if (!d.moved) { if (d.fromBoard) { sel = d.id; } }
+  else if (d.r && d.ok) { const p = b.placed.find(q => q.id === d.id); if (p) Object.assign(p, { x: d.r.x, y: d.r.y }); else b.placed.push({ id: d.id, x: d.r.x, y: d.r.y, rot: d.rot }); sel = d.id; }
+  else if (d.fromBoard && overEl(e, $('palette'))) { b.placed = b.placed.filter(q => q.id !== d.id); sel = null; }
+  save(); renderAll();
+});
+document.addEventListener('pointercancel', () => { if (drag) { drag = null; document.body.classList.remove('dragging'); $('ghostHint').style.display = 'none'; draw(); } });
+$('palette').addEventListener('pointerdown', e => { const c = e.target.closest('.chip'); if (c) startDrag(e, c.dataset.id, false); });
+$('board').addEventListener('pointerdown', e => { const gEl = e.target.closest('[data-p]'); if (gEl) startDrag(e, gEl.dataset.p, true); else if (sel) { sel = null; draw(); renderToolbar(); } });
+
+function rotateSel() {
+  const b = B(), p = sel && b.placed.find(q => q.id === sel); if (!p) return;
+  const it = instById(g(), p.id).it; if (!canRot(it)) return;
+  const np = { ...p, rot: p.rot ? 0 : 1 }, r = rectOf(np), others = b.placed.filter(q => q.id !== p.id).map(q => rectOf(q));
+  if (inside(r) && !collides(r, others)) { p.rot = np.rot; save(); renderAll(); }
+  else { $('toolbar').insertAdjacentHTML('beforeend', '<span class="small" style="color:var(--err)">Po obrocie nie mieści się w tym miejscu.</span>'); }
+}
+function removeSel() { const b = B(); b.placed = b.placed.filter(q => q.id !== sel); sel = null; save(); renderAll(); }
+document.addEventListener('keydown', e => { if (!sel || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 'r' || e.key === 'R') rotateSel(); if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSel(); } });
+$('toolbar').addEventListener('click', e => { if (e.target.id === 'rotBtn') rotateSel(); if (e.target.id === 'delBtn') removeSel(); });
+$('groups').addEventListener('click', e => { const t = e.target.closest('[data-g]'); if (t) { cur = +t.dataset.g; sel = null; renderAll(); } });
+$('boards').addEventListener('click', e => {
+  const gr = g(), t = e.target.closest('[data-b]');
+  if (t) { gr.b = +t.dataset.b; sel = null; }
+  else if (e.target.id === 'addBoard') { gr.boards.push({ placed: [] }); gr.b = gr.boards.length - 1; }
+  else if (e.target.id === 'delBoard') { gr.boards.splice(gr.b, 1); gr.b = Math.max(0, gr.b - 1); }
+  else return; save(); renderAll();
+});
+$('fillBtn').addEventListener('click', () => { g().fill = !g().fill; save(); renderAll(); });
+['sL', 'sW', 'sT', 'sK', 'sM'].forEach(id => $(id).addEventListener('input', () => { store.set('rozklad_ust', S()); if (G.length) renderAll(); }));
+$('exports').addEventListener('click', async e => {
+  const t = e.target.closest('[data-ex]'); if (!t) return; const gr = G[+t.dataset.ex];
+  if (t.dataset.k === 'f') download(gr.base + (gr.fill ? '_rozklad' : '') + '.csv', csvFor(gr), 'text/csv;charset=utf-8');
+  if (t.dataset.k === 'n') download(gr.base + '_nawierty.csv', gr.nawierty.replace(/^﻿/, ''), 'text/csv;charset=utf-8');
+  if (t.dataset.k === 'p') download(gr.base + '_plan.svg', planSvg(gr), 'image/svg+xml');
+  if (t.dataset.k === 'fc') { const old = t.textContent; try { await navigator.clipboard.writeText(csvFor(gr)); t.textContent = 'Skopiowano'; } catch (_) { t.textContent = 'Nie udało się'; } setTimeout(() => t.textContent = old, 1500); }
+});
+
+/* ---------- wczytywanie ---------- */
+$('pliki').addEventListener('change', async e => {
+  const fs = [...e.target.files]; if (!fs.length) return;
+  const naw = {}, forms = [];
+  for (const f of fs) { const txt = await f.text(), base = f.name.replace(/\.csv$/i, ''); if (/_nawierty$/i.test(base)) naw[base.replace(/_nawierty$/i, '')] = txt; else forms.push({ base, txt }); }
+  const files = forms.map(({ base, txt }) => { const it = parseFormatki(txt), m = base.match(/^blum_([a-z]+)_(\d+)/i); return { base, grupa: m ? m[1] : base, t: it[0]?.t || (m ? +m[2] : 18), formatki: txt, nawierty: naw[base] || '', items: it.map(({ name, w, h, n, sloje }) => ({ name, w, h, n, sloje })) }; }).filter(f => f.items.length);
+  setData(files, 'Wczytano: ' + forms.map(f => f.base + '.csv').join(', '));
+});
+const SAMPLE = [
+  { base: 'blum_fronty_18', grupa: 'fronty', t: 18, items: [
+    { name: 'Front szuflady gorny', w: 596, h: 176, n: 3, sloje: 2 }, { name: 'Front szuflady srodek', w: 596, h: 283, n: 3, sloje: 2 }, { name: 'Front szuflady dolny', w: 596, h: 283, n: 3, sloje: 2 },
+    { name: 'Drzwi', w: 396, h: 716, n: 4, sloje: 1 }, { name: 'Drzwi gorne', w: 496, h: 906, n: 2, sloje: 1 }, { name: 'Blenda', w: 120, h: 720, n: 2, sloje: 1 } ] },
+  { base: 'blum_korpusy_18', grupa: 'korpusy', t: 18, items: [
+    { name: 'Bok', w: 720, h: 560, n: 8, sloje: 0 }, { name: 'Wieniec', w: 564, h: 560, n: 4, sloje: 0 }, { name: 'Trawers', w: 564, h: 100, n: 8, sloje: 0 }, { name: 'Polka', w: 562, h: 520, n: 4, sloje: 0 } ] } ];
+$('przyklad').addEventListener('click', () => setData(SAMPLE.map(s => ({ ...s, formatki: null, nawierty: '' })), 'Przykład: kuchnia, fronty z ciągłym dekorem'));
+
+const ust = store.get('rozklad_ust'); if (ust) { $('sL').value = ust.L; $('sW').value = ust.W; $('sT').value = ust.T; $('sK').value = ust.K; $('sM').value = ust.M; }
+const fromConv = store.get('rozklad_dane');
+if (fromConv && fromConv.files && fromConv.files.length) setData(fromConv.files, 'Z konwertera: ' + fromConv.files.map(f => f.base).join(', '));
+else $('przyklad').click();
+}
+</script>
+</body>
+</html>

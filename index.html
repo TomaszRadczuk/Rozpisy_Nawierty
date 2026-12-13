@@ -550,7 +550,7 @@ function render(res) {
     res.cabs.map(c => `<tr><td class="name">${esc(c.name)}</td><td class="n">${c.qtyBlum}</td><td class="n">${c.cfg}</td><td class="n"><input type="number" min="1" step="1" value="${c.qty}" data-q="${c.i}" style="width:4.5em"></td></tr>`).join('') +
     `</tbody></table></div><p class="muted small">Szt. formatki = ilość części w szafce × mnożnik. Jeśli np. fronty nadstawek wychodzą 25 zamiast 5, ustaw mnożnik na 1.</p></details>`;
   if (res.log.length) h += res.log.map(l => `<div class="note err">${esc(l)}</div>`).join('');
-  if (res.files.length) h += `<div class="row"><button class="primary" id="zipAll" type="button">Pobierz wszystko (ZIP)</button><span class="muted small">Jeśli przeglądarka blokuje pobieranie, użyj przycisków „Kopiuj”.</span></div>`;
+  if (res.files.length) h += `<div class="row"><button class="primary" id="zipAll" type="button">Pobierz wszystko (ZIP)</button><button id="rozkladBtn" type="button">Rozkład ręczny →</button><span class="muted small">Jeśli przeglądarka blokuje pobieranie, użyj przycisków „Kopiuj”.</span></div>`;
   h += '</section>';
   res.files.forEach((f, i) => {
     h += `<section class="file panel"><header><h2>${GR[f.grupa] || esc(f.grupa)} <span class="tag">${f.t} mm</span></h2><span class="muted small">${f.items.length} pozycji, ${f.nHoles} nawiertów</span></header>
@@ -567,6 +567,11 @@ function render(res) {
     const f = current.files[+b.dataset.i], k = b.dataset.k, name = f.base + (k === 'nawierty' ? '_nawierty' : '') + '.csv';
     b.dataset.c ? copyText(f[k], b) : saveText(name, f[k]);
   });
+  const rb = $('rozkladBtn'); if (rb) rb.onclick = () => {
+    const files = res.files.map(f => ({ base: f.base, grupa: f.grupa, t: f.t, formatki: f.formatki, nawierty: f.nawierty, items: f.items.map(x => ({ name: x.name, w: x.w, h: x.h, n: x.n, sloje: x.sloje === '' || x.sloje == null ? 2 : +x.sloje })) }));
+    try { localStorage.setItem('rozklad_dane', JSON.stringify({ ts: Date.now(), files })); location.href = 'rozklad.html'; }
+    catch (e) { alert('Nie udało się przekazać danych: ' + e.message); }
+  };
   const z = $('zipAll'); if (z) z.onclick = async () => {
     if (typeof JSZip === 'undefined') { current.files.forEach((f, i) => setTimeout(() => { saveText(f.base + '.csv', f.formatki); saveText(f.base + '_nawierty.csv', f.nawierty); }, i * 400)); return; }
     const zip = new JSZip(); current.files.forEach(f => { zip.file(f.base + '.csv', '﻿' + f.formatki); zip.file(f.base + '_nawierty.csv', '﻿' + f.nawierty); });
