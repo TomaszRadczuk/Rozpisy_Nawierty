@@ -61,6 +61,7 @@ ul.warns { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
 ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 @media (prefers-reduced-motion: no-preference) { button { transition: border-color .15s; } }
 main { max-width: 1240px; }
+:root { --edge-on: #e8590c; --edge-hover: #1c7ed6; }
 .boardwrap { position: relative; touch-action: none; }
 #board { width: 100%; height: auto; max-height: 78vh; display: block; background: var(--bg); border-radius: 4px; touch-action: none; user-select: none; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -135,7 +136,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
       <span><i style="background:var(--accent-soft);border:1px solid var(--accent)"></i>formatka</span>
       <span><i style="background:repeating-linear-gradient(45deg,var(--warn-soft) 0 3px,transparent 3px 6px);border:1px solid var(--warn)"></i>optymalizacja (do CSV)</span>
       <span><i style="background:repeating-linear-gradient(45deg,var(--err-soft) 0 3px,transparent 3px 6px);border:1px solid var(--err)"></i>odpad (za mały kawałek)</span>
-      <span><i style="height:4px;background:var(--fg)"></i>obrzeże</span><span><i style="height:0;border-top:1px dashed var(--muted)"></i>bez obrzeża</span><span>— — słoje</span>
+      <span><i style="height:5px;background:var(--edge-on)"></i>obrzeże</span><span><i style="height:5px;background:var(--edge-hover)"></i>kliknij, żeby zmienić</span><span><i style="height:0;border-top:1px dashed var(--muted)"></i>bez obrzeża</span><span>— — słoje</span>
     </div>
     <div class="toolbar" id="toolbar"><span class="muted small">Kliknij formatkę na płycie, żeby ją obrócić albo zdjąć. Przeciągnij ją z powrotem na listę, żeby zdjąć.</span></div>
     <div>
@@ -261,12 +262,14 @@ function draw(ghost) {
   for (const p of B().placed) {
     if (ghost && ghost.moving === p.id) continue;
     const r = rectOf(p), it = instById(gr, p.id).it;
-    const E = edgesOf(gr, it), ew = fs * .32, o = ew / 2;
-    const ln = (x1, y1, x2, y2, on) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${on ? 'var(--fg)' : 'var(--muted)'}" stroke-width="${on ? ew : fs * .08}" ${on ? '' : `stroke-dasharray="${fs * .4} ${fs * .3}"`} pointer-events="none"/>`;
-    h += `<g data-p="${esc(p.id)}" style="cursor:grab">${sel === p.id ? `<rect x="${r.x - fs * .5}" y="${r.y - fs * .5}" width="${r.w + fs}" height="${r.h + fs}" fill="none" stroke="var(--accent)" stroke-width="${fs * .18}" stroke-dasharray="${fs * .6} ${fs * .3}" pointer-events="none"/>` : ''}<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="${fs * .1}"/>` +
-      ln(r.x, r.y + o, r.x + r.w, r.y + o, E[edgeKey(p.rot, 't')]) + ln(r.x, r.y + r.h - o, r.x + r.w, r.y + r.h - o, E[edgeKey(p.rot, 'b')]) +
-      ln(r.x + o, r.y, r.x + o, r.y + r.h, E[edgeKey(p.rot, 'l')]) + ln(r.x + r.w - o, r.y, r.x + r.w - o, r.y + r.h, E[edgeKey(p.rot, 'r')]) +
-      `${label(r, it.name, fs, 'var(--fg)')}</g>`;
+    const E = edgesOf(gr, it), ew = fs * .45, o = ew / 2;
+    const ln = (x1, y1, x2, y2, side) => { const on = E[edgeKey(p.rot, side)], hv = hov && hov.id === p.id && hov.side === side;
+      if (hv) return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--edge-hover)" stroke-width="${ew * 1.6}" ${on ? '' : `stroke-dasharray="${fs * .5} ${fs * .3}"`} pointer-events="none"/>`;
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${on ? 'var(--edge-on)' : 'var(--muted)'}" stroke-width="${on ? ew : fs * .2}" ${on ? '' : `stroke-dasharray="${fs * .5} ${fs * .35}"`} pointer-events="none"/>`; };
+    h += `<g data-p="${esc(p.id)}" style="cursor:grab">${sel === p.id ? `<rect x="${r.x - fs * .5}" y="${r.y - fs * .5}" width="${r.w + fs}" height="${r.h + fs}" fill="none" stroke="var(--accent)" stroke-width="${fs * .18}" stroke-dasharray="${fs * .6} ${fs * .3}" pointer-events="none"/>` : ''}<rect class="pr" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="${fs * .1}"/>` +
+      ln(r.x, r.y + o, r.x + r.w, r.y + o, 't') + ln(r.x, r.y + r.h - o, r.x + r.w, r.y + r.h - o, 'b') +
+      ln(r.x + o, r.y, r.x + o, r.y + r.h, 'l') + ln(r.x + r.w - o, r.y, r.x + r.w - o, r.y + r.h, 'r') +
+      `${label(r, it.name, fs, 'var(--fg)')}<rect x="${r.x - fs * .3}" y="${r.y - fs * .3}" width="${r.w + fs * .6}" height="${r.h + fs * .6}" fill="transparent"/></g>`;
   }
   if (ghost && ghost.r) h += `<rect x="${ghost.r.x}" y="${ghost.r.y}" width="${ghost.r.w}" height="${ghost.r.h}" fill="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" fill-opacity=".35" stroke="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" stroke-width="${fs * .15}" pointer-events="none"/>`;
   h += `<text x="0" y="${W + m * .75}" font-size="${fs}" fill="var(--muted)">${fnum(L)} × ${fnum(W)} mm · słoje →</text>`;
@@ -299,7 +302,7 @@ function renderStats() {
 }
 function renderToolbar() {
   const tb = $('toolbar'), p = sel && B().placed.find(q => q.id === sel);
-  if (!p) { tb.innerHTML = '<span class="muted small">Kliknij w krawędź formatki, żeby wyłączyć lub włączyć obrzeże (gruba linia = oklejona). Kliknij w środek, żeby obrócić albo zdjąć. Przeciągnij na listę, żeby zdjąć.</span>'; return; }
+  if (!p) { tb.innerHTML = '<span class="muted small">Kliknij w krawędź formatki, żeby wyłączyć lub włączyć obrzeże (pomarańczowa linia = oklejona, najedź myszką na krawędź). Kliknij w środek, żeby obrócić albo zdjąć. Przeciągnij na listę, żeby zdjąć.</span>'; return; }
   const it = instById(g(), p.id).it, r = rectOf(p);
   tb.innerHTML = `<b>${esc(it.name)}</b><span class="muted small">${fnum(r.w)} × ${fnum(r.h)} · x ${fnum(r.x)} y ${fnum(r.y)}</span>` +
     `<span class="small">Oklejanie: <b>${edgeTxt(edgesOf(g(), it))}</b></span>` +
@@ -347,7 +350,19 @@ function download(name, text, type) {
 }
 
 /* ---------- przeciąganie ---------- */
-let drag = null;
+let drag = null, hov = null;
+$('board').addEventListener('pointermove', e => {
+  if (drag || e.pointerType === 'touch') return;
+  const gEl = e.target.closest('[data-p]'), hint = $('ghostHint'); let nh = null;
+  if (gEl) { const p = B().placed.find(q => q.id === gEl.dataset.p); if (p) { const side = hitEdge(rectOf(p), svgPt(e)); if (side) nh = { id: p.id, side }; } }
+  $('board').style.cursor = nh ? 'pointer' : gEl ? 'grab' : 'default';
+  if (nh) { const p = B().placed.find(q => q.id === nh.id), it = instById(g(), p.id).it, on = edgesOf(g(), it)[edgeKey(p.rot, nh.side)];
+    hint.style.display = 'block'; hint.style.left = (e.clientX + 14) + 'px'; hint.style.top = (e.clientY + 14) + 'px';
+    hint.textContent = on ? 'Kliknij: wyłącz obrzeże' : 'Kliknij: włącz obrzeże'; }
+  else hint.style.display = 'none';
+  if ((nh && (!hov || hov.id !== nh.id || hov.side !== nh.side)) || (!nh && hov)) { hov = nh; draw(); }
+});
+$('board').addEventListener('pointerleave', () => { if (!drag) { $('ghostHint').style.display = 'none'; if (hov) { hov = null; draw(); } } });
 const svgPt = e => { const svg = $('board'), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
 const overEl = (e, el) => { const r = el.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
 function startDrag(e, id, fromBoard) {
@@ -361,7 +376,8 @@ function startDrag(e, id, fromBoard) {
 }
 document.addEventListener('pointermove', e => {
   if (!drag) return;
-  if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 7) return;
+  hov = null;
   drag.moved = true;
   const hint = $('ghostHint'), overB = overEl(e, $('board'));
   $('palette').classList.toggle('over', drag.fromBoard && overEl(e, $('palette')));
@@ -380,7 +396,9 @@ document.addEventListener('pointerup', e => {
   if (!d.moved) {
     if (d.fromBoard) {
       const p = b.placed.find(q => q.id === d.id), r = rectOf(p), side = hitEdge(r, svgPt(e));
-      if (side) { const gr = g(), it = instById(gr, p.id).it, E = { ...edgesOf(gr, it) }, k = edgeKey(p.rot, side); E[k] = E[k] ? 0 : 1; gr.edges[it.idx] = E; }
+      if (side) { const gr = g(), it = instById(gr, p.id).it, E = { ...edgesOf(gr, it) }, k = edgeKey(p.rot, side); E[k] = E[k] ? 0 : 1; gr.edges[it.idx] = E;
+        const hint = $('ghostHint'); hint.style.display = 'block'; hint.style.left = (e.clientX + 14) + 'px'; hint.style.top = (e.clientY + 14) + 'px'; hint.textContent = E[k] ? 'Obrzeże włączone' : 'Obrzeże wyłączone';
+        setTimeout(() => { if (!drag) hint.style.display = 'none'; }, 1200); }
       sel = d.id;
     }
   }
