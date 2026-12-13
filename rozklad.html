@@ -135,7 +135,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
       <span><i style="background:var(--accent-soft);border:1px solid var(--accent)"></i>formatka</span>
       <span><i style="background:repeating-linear-gradient(45deg,var(--warn-soft) 0 3px,transparent 3px 6px);border:1px solid var(--warn)"></i>optymalizacja (do CSV)</span>
       <span><i style="background:repeating-linear-gradient(45deg,var(--err-soft) 0 3px,transparent 3px 6px);border:1px solid var(--err)"></i>odpad (za mały kawałek)</span>
-      <span>— — słoje</span>
+      <span><i style="height:4px;background:var(--fg)"></i>obrzeże</span><span><i style="height:0;border-top:1px dashed var(--muted)"></i>bez obrzeża</span><span>— — słoje</span>
     </div>
     <div class="toolbar" id="toolbar"><span class="muted small">Kliknij formatkę na płycie, żeby ją obrócić albo zdjąć. Przeciągnij ją z powrotem na listę, żeby zdjąć.</span></div>
     <div>
@@ -146,7 +146,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 
   <section class="panel" id="exportPanel" hidden>
     <h2>Eksport do meble.pl</h2>
-    <p class="muted small">CSV formatek = oryginalne formatki w tej samej kolejności (numery w pliku nawiertów się zgadzają) + kawałki „optymalizacja” na końcu, bez oklejania. Formatki, których nie ułożysz, i tak trafią do pliku, a meble.pl ułoży je po swojemu.</p>
+    <p class="muted small">CSV formatek = oryginalne formatki w tej samej kolejności (numery w pliku nawiertów się zgadzają) + kawałki „optymalizacja” na końcu, bez oklejania. Oklejanie: „=” obie krawędzie danego wymiaru, „-” jedna, puste — brak. Ustawienie dotyczy wszystkich sztuk tej samej formatki. Formatki, których nie ułożysz, i tak trafią do pliku, a meble.pl ułoży je po swojemu.</p>
     <div id="exports" style="display:flex;flex-direction:column;gap:12px"></div>
   </section>
 </main>
@@ -175,17 +175,17 @@ function setData(files, label) {
   G = files.map(f => {
     const items = f.items.map((it, i) => ({ ...it, idx: i }));
     const inst = []; items.forEach(it => { for (let k = 0; k < it.n; k++) inst.push({ id: it.idx + '-' + k, it }); });
-    return { key: f.base, label: (GRN[f.grupa] || f.grupa || f.base) + ' ' + f.t + ' mm', t: f.t, base: f.base, formatki: f.formatki, nawierty: f.nawierty || '', items, inst, boards: [{ placed: [] }], b: 0, fill: false };
+    return { edges: {}, key: f.base, label: (GRN[f.grupa] || f.grupa || f.base) + ' ' + f.t + ' mm', t: f.t, base: f.base, formatki: f.formatki, nawierty: f.nawierty || '', items, inst, boards: [{ placed: [] }], b: 0, fill: false };
   });
   SIG = 'rozklad_uklad:' + G.map(g => g.base + ':' + g.inst.length).join('|');
   const saved = store.get(SIG);
-  if (saved) G.forEach(g => { const s = saved[g.base]; if (s) { g.boards = s.boards.length ? s.boards : [{ placed: [] }]; g.fill = !!s.fill; } });
+  if (saved) G.forEach(g => { const s = saved[g.base]; if (s) { g.boards = s.boards.length ? s.boards : [{ placed: [] }]; g.fill = !!s.fill; g.edges = s.edges || {}; } });
   cur = 0; sel = null;
   $('zrodlo').textContent = label;
   $('work').hidden = $('exportPanel').hidden = !G.length;
   renderAll();
 }
-function save() { const o = {}; G.forEach(g => o[g.base] = { boards: g.boards, fill: g.fill }); store.set(SIG, o); }
+function save() { const o = {}; G.forEach(g => o[g.base] = { boards: g.boards, fill: g.fill, edges: g.edges }); store.set(SIG, o); }
 
 /* ---------- geometria ---------- */
 const g = () => G[cur], B = () => g().boards[g().b];
@@ -202,6 +202,17 @@ function snap(r, others) {
   for (const o of others) { xs.push(o.x + o.w + K, o.x - K - r.w, o.x, o.x + o.w - r.w); ys.push(o.y + o.h + K, o.y - K - r.h, o.y, o.y + o.h - r.h); }
   const best = (v, c) => { let b = v, d = thr; for (const x of c) if (Math.abs(x - v) < d) { d = Math.abs(x - v); b = x; } return b; };
   return { ...r, x: best(r.x, xs), y: best(r.y, ys) };
+}
+/* oklejanie: w1/w2 = krawedzie o dlugosci szerokosci, h1/h2 = o dlugosci wysokosci; domyslnie wszystkie */
+const edgesOf = (gr, it) => gr.edges[it.idx] || { w1: 1, w2: 1, h1: 1, h2: 1 };
+const edgeKey = (rot, side) => (rot ? { t: 'h1', b: 'h2', l: 'w1', r: 'w2' } : { t: 'w1', b: 'w2', l: 'h1', r: 'h2' })[side];
+const code = n => n >= 2 ? '=' : n === 1 ? '-' : '';
+const edgeTxt = e => `szer. ${code(e.w1 + e.w2) || 'brak'}, wys. ${code(e.h1 + e.h2) || 'brak'}`;
+function hitEdge(r, q) {
+  const t = Math.min(Math.max(Math.max(S().L, S().W) * 0.012, Math.min(r.w, r.h) * 0.18), Math.min(r.w, r.h) * 0.45);
+  const d = { t: q.y - r.y, b: r.y + r.h - q.y, l: q.x - r.x, r: r.x + r.w - q.x };
+  const side = Object.keys(d).reduce((a, k) => d[k] < d[a] ? k : a, 't');
+  return d[side] <= t ? side : null;
 }
 /* wolne miejsce -> prostokąty optymalizacji (siatka z krawędzi formatek + rzaz) */
 function fillers(board, gr = g()) {
@@ -250,7 +261,12 @@ function draw(ghost) {
   for (const p of B().placed) {
     if (ghost && ghost.moving === p.id) continue;
     const r = rectOf(p), it = instById(gr, p.id).it;
-    h += `<g data-p="${esc(p.id)}" style="cursor:grab"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="${fs * (sel === p.id ? .35 : .12)}"/>${label(r, it.name, fs, 'var(--fg)')}</g>`;
+    const E = edgesOf(gr, it), ew = fs * .32, o = ew / 2;
+    const ln = (x1, y1, x2, y2, on) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${on ? 'var(--fg)' : 'var(--muted)'}" stroke-width="${on ? ew : fs * .08}" ${on ? '' : `stroke-dasharray="${fs * .4} ${fs * .3}"`} pointer-events="none"/>`;
+    h += `<g data-p="${esc(p.id)}" style="cursor:grab">${sel === p.id ? `<rect x="${r.x - fs * .5}" y="${r.y - fs * .5}" width="${r.w + fs}" height="${r.h + fs}" fill="none" stroke="var(--accent)" stroke-width="${fs * .18}" stroke-dasharray="${fs * .6} ${fs * .3}" pointer-events="none"/>` : ''}<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="${fs * .1}"/>` +
+      ln(r.x, r.y + o, r.x + r.w, r.y + o, E[edgeKey(p.rot, 't')]) + ln(r.x, r.y + r.h - o, r.x + r.w, r.y + r.h - o, E[edgeKey(p.rot, 'b')]) +
+      ln(r.x + o, r.y, r.x + o, r.y + r.h, E[edgeKey(p.rot, 'l')]) + ln(r.x + r.w - o, r.y, r.x + r.w - o, r.y + r.h, E[edgeKey(p.rot, 'r')]) +
+      `${label(r, it.name, fs, 'var(--fg)')}</g>`;
   }
   if (ghost && ghost.r) h += `<rect x="${ghost.r.x}" y="${ghost.r.y}" width="${ghost.r.w}" height="${ghost.r.h}" fill="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" fill-opacity=".35" stroke="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" stroke-width="${fs * .15}" pointer-events="none"/>`;
   h += `<text x="0" y="${W + m * .75}" font-size="${fs}" fill="var(--muted)">${fnum(L)} × ${fnum(W)} mm · słoje →</text>`;
@@ -268,7 +284,7 @@ function renderPalette() {
   const gr = g(); if (!gr) return; const used = placedIds();
   const left = gr.items.map(it => ({ it, ids: gr.inst.filter(i => i.it === it && !used.has(i.id)).map(i => i.id) })).filter(x => x.ids.length);
   $('leftCount').textContent = left.length ? `(${left.reduce((s, x) => s + x.ids.length, 0)} szt.)` : '— wszystko ułożone';
-  $('palette').innerHTML = left.map(x => `<div class="chip" data-id="${esc(x.ids[0])}" title="Przeciągnij na płytę"><b>${esc(x.it.name)}</b><span class="d">${fnum(x.it.w)} × ${fnum(x.it.h)} ${x.it.sloje === 0 ? '· obrót' : x.it.sloje === 1 ? '· słoje ↕' : '· słoje ↔'} ${x.ids.length > 1 ? `<span class="x">×${x.ids.length}</span>` : ''}</span></div>`).join('') || '<span class="muted small">Pusto. Przeciągnij tu formatkę z płyty, żeby ją zdjąć.</span>';
+  $('palette').innerHTML = left.map(x => `<div class="chip" data-id="${esc(x.ids[0])}" title="Przeciągnij na płytę"><b>${esc(x.it.name)}</b><span class="d">${fnum(x.it.w)} × ${fnum(x.it.h)} ${x.it.sloje === 0 ? '· obrót' : x.it.sloje === 1 ? '· słoje ↕' : '· słoje ↔'}${g().edges[x.it.idx] ? ' · okl. ' + esc(edgeTxt(g().edges[x.it.idx])) : ''} ${x.ids.length > 1 ? `<span class="x">×${x.ids.length}</span>` : ''}</span></div>`).join('') || '<span class="muted small">Pusto. Przeciągnij tu formatkę z płyty, żeby ją zdjąć.</span>';
 }
 function boardStats(b, gr = g()) {
   const { L, W, T } = S(), A = (L - 2 * T) * (W - 2 * T);
@@ -283,9 +299,11 @@ function renderStats() {
 }
 function renderToolbar() {
   const tb = $('toolbar'), p = sel && B().placed.find(q => q.id === sel);
-  if (!p) { tb.innerHTML = '<span class="muted small">Kliknij formatkę na płycie, żeby ją obrócić albo zdjąć. Przeciągnij ją z powrotem na listę, żeby zdjąć.</span>'; return; }
+  if (!p) { tb.innerHTML = '<span class="muted small">Kliknij w krawędź formatki, żeby wyłączyć lub włączyć obrzeże (gruba linia = oklejona). Kliknij w środek, żeby obrócić albo zdjąć. Przeciągnij na listę, żeby zdjąć.</span>'; return; }
   const it = instById(g(), p.id).it, r = rectOf(p);
   tb.innerHTML = `<b>${esc(it.name)}</b><span class="muted small">${fnum(r.w)} × ${fnum(r.h)} · x ${fnum(r.x)} y ${fnum(r.y)}</span>` +
+    `<span class="small">Oklejanie: <b>${edgeTxt(edgesOf(g(), it))}</b></span>` +
+    (Math.min(it.w, it.h) < 100 && Object.values(edgesOf(g(), it)).some(Boolean) ? `<span class="small" style="color:var(--err)">poniżej 100 mm meble.pl nie okleja</span>` : '') +
     (canRot(it) ? `<button type="button" id="rotBtn">Obróć (R)</button>` : `<span class="muted small">bez obrotu — słoje</span>`) + `<button type="button" id="delBtn">Zdejmij (Del)</button>`;
 }
 function renderExports() {
@@ -301,6 +319,12 @@ function renderExports() {
 function csvFor(gr) {
   let txt = (gr.formatki || HEADER + gr.items.map(it => `${it.name};${fnum(it.w)};=;${fnum(it.h)};=;${gr.t};${it.n};${it.sloje}`).join('\n') + '\n').replace(/^﻿/, '');
   if (!txt.endsWith('\n')) txt += '\n';
+  const lines = txt.split('\n'); let k = 0;
+  for (let i = 1; i < lines.length; i++) {
+    const c = lines[i].split(';'); if (c.length < 5 || !(parseFloat(c[1]) > 0)) continue;
+    const it = gr.items[k++]; if (it && gr.edges[it.idx]) { const E = gr.edges[it.idx]; c[2] = code(E.w1 + E.w2); c[4] = code(E.h1 + E.h2); lines[i] = c.join(';'); }
+  }
+  txt = lines.join('\n');
   if (!gr.fill) return txt;
   const cnt = new Map();
   gr.boards.forEach(b => fillers(b, gr).filter(f => f.ok).forEach(f => { const k = f.w + 'x' + f.h; cnt.set(k, (cnt.get(k) || 0) + 1); }));
@@ -353,7 +377,13 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerup', e => {
   if (!drag) return; const d = drag; drag = null; document.body.classList.remove('dragging'); $('ghostHint').style.display = 'none'; $('palette').classList.remove('over');
   const b = B();
-  if (!d.moved) { if (d.fromBoard) { sel = d.id; } }
+  if (!d.moved) {
+    if (d.fromBoard) {
+      const p = b.placed.find(q => q.id === d.id), r = rectOf(p), side = hitEdge(r, svgPt(e));
+      if (side) { const gr = g(), it = instById(gr, p.id).it, E = { ...edgesOf(gr, it) }, k = edgeKey(p.rot, side); E[k] = E[k] ? 0 : 1; gr.edges[it.idx] = E; }
+      sel = d.id;
+    }
+  }
   else if (d.r && d.ok) { const p = b.placed.find(q => q.id === d.id); if (p) Object.assign(p, { x: d.r.x, y: d.r.y }); else b.placed.push({ id: d.id, x: d.r.x, y: d.r.y, rot: d.rot }); sel = d.id; }
   else if (d.fromBoard && overEl(e, $('palette'))) { b.placed = b.placed.filter(q => q.id !== d.id); sel = null; }
   save(); renderAll();
