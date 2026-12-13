@@ -117,11 +117,13 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
         <label>Rzaz piły meble.pl [mm]<input id="sK" type="number" value="4" step="0.1"></label>
         <label>Najmniejszy kawałek do zamówienia [mm]<input id="sM" type="number" value="70"></label>
       </div>
-      <p class="muted small" style="margin-top:8px">Wyrównanie 15 mm jest w formularzu meble.pl (<code>plyta_wyrownanie_gr</code>). Rzaz piły to założenie: zapytaj meble.pl i popraw. Słoje płyty biegną wzdłuż długości.</p>
+      <p class="muted small" style="margin-top:8px">Wyrównanie 15 mm jest w formularzu meble.pl (<code>plyta_wyrownanie_gr</code>). Rzaz piły to założenie: zapytaj meble.pl i popraw. Kierunek słojów płyty zmieniasz przyciskami „Słoje płyty” nad rysunkiem (osobno dla każdego rodzaju płyty).</p>
     </details>
     <div class="row" style="justify-content:space-between">
       <div class="tabs" id="boards" role="group" aria-label="Płyty"></div>
       <div class="row">
+        <div class="tabs" id="grainBtns" role="group" aria-label="Słoje płyty"><span class="muted small" style="align-self:center">Słoje płyty:</span>
+          <button type="button" data-gn="x" title="Słoje wzdłuż długości płyty">→</button><button type="button" data-gn="y" title="Słoje wzdłuż szerokości płyty">↓</button><button type="button" data-gn="none" title="Płyta bez kierunku słojów (np. biała) — wszystko można obracać">brak</button></div>
         <button type="button" id="fillBtn" class="primary">Wypełnij optymalizacją</button>
       </div>
     </div>
@@ -151,6 +153,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
     <div id="exports" style="display:flex;flex-direction:column;gap:12px"></div>
   </section>
 </main>
+<p class="muted small" style="text-align:center;margin-top:16px">wersja 2026-12-13 c</p>
 <div id="ghostHint"></div>
 
 <script>
@@ -180,19 +183,35 @@ function setData(files, label) {
   });
   SIG = 'rozklad_uklad:' + G.map(g => g.base + ':' + g.inst.length).join('|');
   const saved = store.get(SIG);
-  if (saved) G.forEach(g => { const s = saved[g.base]; if (s) { g.boards = s.boards.length ? s.boards : [{ placed: [] }]; g.fill = !!s.fill; g.edges = s.edges || {}; } });
+  if (saved) G.forEach(g => { const s = saved[g.base]; if (s) { g.boards = s.boards.length ? s.boards : [{ placed: [] }]; g.fill = !!s.fill; g.edges = s.edges || {}; g.grain = s.grain || 'x'; } });
   cur = 0; sel = null;
   $('zrodlo').textContent = label;
   $('work').hidden = $('exportPanel').hidden = !G.length;
   renderAll();
 }
-function save() { const o = {}; G.forEach(g => o[g.base] = { boards: g.boards, fill: g.fill, edges: g.edges }); store.set(SIG, o); }
+function save() { const o = {}; G.forEach(g => o[g.base] = { boards: g.boards, fill: g.fill, edges: g.edges, grain: g.grain || 'x' }); store.set(SIG, o); }
 
 /* ---------- geometria ---------- */
 const g = () => G[cur], B = () => g().boards[g().b];
 const instById = (gr, id) => gr.inst.find(i => i.id === id);
-const canRot = it => it.sloje === 0;
-const defRot = it => it.sloje === 1 ? 1 : 0;
+/* kierunek słojów płyty: 'x' wzdłuż długości, 'y' wzdłuż szerokości, 'none' bez słojów */
+const grainOf = (gr = g()) => gr.grain || 'x';
+const canRot = it => grainOf() === 'none' || it.sloje === 0;
+const defRot = (it, gr = g()) => { const gn = grainOf(gr); if (gn === 'none' || it.sloje === 0) return 0; return gn === 'x' ? (it.sloje === 1 ? 1 : 0) : (it.sloje === 1 ? 0 : 1); };
+function setGrain(gn) {
+  const gr = g(); gr.grain = gn; let moved = 0;
+  for (const b of gr.boards) {
+    const keep = [];
+    for (const p of b.placed) {
+      const it = instById(gr, p.id).it; if (gn !== 'none' && it.sloje !== 0) p.rot = defRot(it, gr);
+      const r = rectOf(p, gr), others = keep.map(q => rectOf(q, gr));
+      if (inside(r) && !collides(r, others)) keep.push(p); else moved++;
+    }
+    b.placed = keep;
+  }
+  sel = null; save(); renderAll();
+  if (moved) $('toolbar').innerHTML = `<span class="small" style="color:var(--err)">Po zmianie słojów ${moved} formatek nie zmieściło się na swoim miejscu — wróciły na listę.</span>`;
+}
 const dims = (it, rot) => rot ? [it.h, it.w] : [it.w, it.h];
 function rectOf(p, gr = g()) { const it = instById(gr, p.id).it, [w, h] = dims(it, p.rot); return { x: p.x, y: p.y, w, h }; }
 function collides(r, others) { const { K } = S(), e = 0.01; return others.some(o => r.x < o.x + o.w + K - e && o.x < r.x + r.w + K - e && r.y < o.y + o.h + K - e && o.y < r.y + r.h + K - e); }
@@ -247,6 +266,7 @@ function renderBoards() {
   const gr = g(); if (!gr) return;
   $('boards').innerHTML = gr.boards.map((b, i) => `<button type="button" data-b="${i}" aria-pressed="${i === gr.b}">Płyta ${i + 1}${b.placed.length ? ' · ' + b.placed.length : ''}</button>`).join('') +
     `<button type="button" id="addBoard">+ Płyta</button>` + (gr.boards.length > 1 && !B().placed.length ? `<button type="button" id="delBoard">Usuń pustą</button>` : '');
+  document.querySelectorAll('#grainBtns [data-gn]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gn === grainOf(gr)));
   $('fillBtn').textContent = gr.fill ? 'Ukryj optymalizację' : 'Wypełnij optymalizacją';
 }
 function draw(ghost) {
@@ -256,7 +276,9 @@ function draw(ghost) {
   let h = `<defs><pattern id="hatchO" width="${fs}" height="${fs}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs}" height="${fs}" fill="var(--warn-soft)"/><line x1="0" y1="0" x2="0" y2="${fs}" stroke="var(--warn)" stroke-width="${fs * .15}"/></pattern>
   <pattern id="hatchE" width="${fs}" height="${fs}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs}" height="${fs}" fill="var(--err-soft)"/><line x1="0" y1="0" x2="0" y2="${fs}" stroke="var(--err)" stroke-width="${fs * .15}"/></pattern></defs>`;
   h += `<rect x="0" y="0" width="${L}" height="${W}" fill="var(--panel)" stroke="var(--fg)" stroke-width="${fs * .12}"/>`;
-  for (let y = W / 12; y < W; y += W / 12) h += `<line x1="${T}" x2="${L - T}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="${fs * .08}" stroke-dasharray="${fs * 1.5} ${fs}"/>`;
+  const gn = grainOf(gr);
+  if (gn === 'x') for (let y = W / 12; y < W; y += W / 12) h += `<line x1="${T}" x2="${L - T}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="${fs * .08}" stroke-dasharray="${fs * 1.5} ${fs}"/>`;
+  if (gn === 'y') for (let x = L / 16; x < L; x += L / 16) h += `<line y1="${T}" y2="${W - T}" x1="${x}" x2="${x}" stroke="var(--line)" stroke-width="${fs * .08}" stroke-dasharray="${fs * 1.5} ${fs}"/>`;
   h += `<rect x="${T}" y="${T}" width="${L - 2 * T}" height="${W - 2 * T}" fill="none" stroke="var(--muted)" stroke-width="${fs * .06}" stroke-dasharray="${fs * .4}"/>`;
   if (gr.fill) for (const f of fillers(B())) h += `<g><rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" fill="url(#${f.ok ? 'hatchO' : 'hatchE'})" stroke="var(--${f.ok ? 'warn' : 'err'})" stroke-width="${fs * .08}"/>${label(f, f.ok ? 'optymalizacja' : 'odpad', fs, f.ok ? 'var(--warn)' : 'var(--err)')}</g>`;
   for (const p of B().placed) {
@@ -272,7 +294,7 @@ function draw(ghost) {
       `${label(r, it.name, fs, 'var(--fg)')}<rect x="${r.x - fs * .3}" y="${r.y - fs * .3}" width="${r.w + fs * .6}" height="${r.h + fs * .6}" fill="transparent"/></g>`;
   }
   if (ghost && ghost.r) h += `<rect x="${ghost.r.x}" y="${ghost.r.y}" width="${ghost.r.w}" height="${ghost.r.h}" fill="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" fill-opacity=".35" stroke="${ghost.ok ? 'var(--accent)' : 'var(--err)'}" stroke-width="${fs * .15}" pointer-events="none"/>`;
-  h += `<text x="0" y="${W + m * .75}" font-size="${fs}" fill="var(--muted)">${fnum(L)} × ${fnum(W)} mm · słoje →</text>`;
+  h += `<text x="0" y="${W + m * .75}" font-size="${fs}" fill="var(--muted)">${fnum(L)} × ${fnum(W)} mm · ${gn === 'x' ? 'słoje → (wzdłuż długości)' : gn === 'y' ? 'słoje ↓ (wzdłuż szerokości)' : 'bez słojów'}</text>`;
   svg.innerHTML = h;
 }
 function label(r, name, fs, col) {
@@ -287,7 +309,7 @@ function renderPalette() {
   const gr = g(); if (!gr) return; const used = placedIds();
   const left = gr.items.map(it => ({ it, ids: gr.inst.filter(i => i.it === it && !used.has(i.id)).map(i => i.id) })).filter(x => x.ids.length);
   $('leftCount').textContent = left.length ? `(${left.reduce((s, x) => s + x.ids.length, 0)} szt.)` : '— wszystko ułożone';
-  $('palette').innerHTML = left.map(x => `<div class="chip" data-id="${esc(x.ids[0])}" title="Przeciągnij na płytę"><b>${esc(x.it.name)}</b><span class="d">${fnum(x.it.w)} × ${fnum(x.it.h)} ${x.it.sloje === 0 ? '· obrót' : x.it.sloje === 1 ? '· słoje ↕' : '· słoje ↔'}${g().edges[x.it.idx] ? ' · okl. ' + esc(edgeTxt(g().edges[x.it.idx])) : ''} ${x.ids.length > 1 ? `<span class="x">×${x.ids.length}</span>` : ''}</span></div>`).join('') || '<span class="muted small">Pusto. Przeciągnij tu formatkę z płyty, żeby ją zdjąć.</span>';
+  $('palette').innerHTML = left.map(x => `<div class="chip" data-id="${esc(x.ids[0])}" title="Przeciągnij na płytę"><b>${esc(x.it.name)}</b><span class="d">${fnum(x.it.w)} × ${fnum(x.it.h)} ${x.it.sloje === 0 || grainOf() === 'none' ? '· obrót' : x.it.sloje === 1 ? '· słoje ↕' : '· słoje ↔'}${g().edges[x.it.idx] ? ' · okl. ' + esc(edgeTxt(g().edges[x.it.idx])) : ''} ${x.ids.length > 1 ? `<span class="x">×${x.ids.length}</span>` : ''}</span></div>`).join('') || '<span class="muted small">Pusto. Przeciągnij tu formatkę z płyty, żeby ją zdjąć.</span>';
 }
 function boardStats(b, gr = g()) {
   const { L, W, T } = S(), A = (L - 2 * T) * (W - 2 * T);
@@ -331,7 +353,7 @@ function csvFor(gr) {
   if (!gr.fill) return txt;
   const cnt = new Map();
   gr.boards.forEach(b => fillers(b, gr).filter(f => f.ok).forEach(f => { const k = f.w + 'x' + f.h; cnt.set(k, (cnt.get(k) || 0) + 1); }));
-  let n = 0; for (const [k, c] of cnt) { const [w, h] = k.split('x'); txt += `optymalizacja ${++n};${w};;${h};;${gr.t};${c};2\n`; }
+  let n = 0; for (const [k, c] of cnt) { const [w, h] = k.split('x'); txt += `optymalizacja ${++n};${w};;${h};;${gr.t};${c};${{ x: 2, y: 1, none: 0 }[grainOf(gr)]}\n`; }
   return txt;
 }
 function planSvg(gr) {
@@ -428,6 +450,7 @@ $('boards').addEventListener('click', e => {
   else if (e.target.id === 'delBoard') { gr.boards.splice(gr.b, 1); gr.b = Math.max(0, gr.b - 1); }
   else return; save(); renderAll();
 });
+$('grainBtns').addEventListener('click', e => { const t = e.target.closest('[data-gn]'); if (t && t.dataset.gn !== grainOf()) setGrain(t.dataset.gn); });
 $('fillBtn').addEventListener('click', () => { g().fill = !g().fill; save(); renderAll(); });
 ['sL', 'sW', 'sT', 'sK', 'sM'].forEach(id => $(id).addEventListener('input', () => { store.set('rozklad_ust', S()); if (G.length) renderAll(); }));
 $('exports').addEventListener('click', async e => {
