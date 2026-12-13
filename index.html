@@ -86,6 +86,16 @@ ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
     </details>
   </section>
 
+  <section class="panel" aria-label="Skrypt do meble.pl">
+    <p><b>Skrypt nawiertów do konsoli meble.pl</b> <span class="muted small">— kopiuj stąd, nie ze strony GitHuba</span></p>
+    <div class="row"><button type="button" id="kopiujSkrypt">Skopiuj skrypt do schowka</button><span class="muted small" id="kopiujInfo"></span></div>
+    <ol class="small" style="margin-top:6px">
+      <li>Na meble.pl dodaj płyty i zaimportuj CSV z formatkami.</li>
+      <li>F12 → zakładka Console. Za pierwszym razem wpisz ręcznie <code>allow pasting</code> i Enter.</li>
+      <li>Ctrl+V, Enter — w prawym górnym rogu pojawi się panel „Nawierty z CSV”.</li>
+    </ol>
+  </section>
+
   <div id="wynik" hidden></div>
 </main>
 
@@ -461,7 +471,8 @@ function bundleFromBxf(xml, fname) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error(`Nieprawidłowy plik ${fname || ''} (XML).`);
   const all = (el, n) => Array.from(el.getElementsByTagNameNS('*', n)), lib = all(doc, 'library')[0];
-  const ext = {};
+  const ext = {}, byId = {};
+  for (const el of doc.getElementsByTagName('*')) { const id = el.getAttribute('id'); if (id) byId[id] = el; }
   for (const p of kids(kid(lib, 'parts'), 'part')) {
     const e = nums(kid(kid(p, 'geometry'), 'extent').textContent).map(Math.abs), d = kid(p, 'description');
     ext[p.getAttribute('id')] = { key: p.getAttribute('modelKey'), e, desc: d ? d.textContent : '' };
@@ -469,6 +480,17 @@ function bundleFromBxf(xml, fname) {
   return kids(kid(lib, 'cabinets'), 'cabinet').map(cab => {
     const d = kid(cab, 'description'), title = d ? d.textContent : 'szafka', cnt = new Map();
     for (const pl of all(cab, 'partLink')) { const r = pl.getAttribute('referenceId'); if (r in ext) cnt.set(r, (cnt.get(r) || 0) + 1); }
+    // czesci szuflad (dno, tyl itp.) siedza w functionUnit podpietych przez containerLink -> container -> functionUnitLink
+    const direct = new Set(cnt.keys());
+    const walk = (el, mult, depth) => {
+      if (!el || depth > 8) return;
+      for (const l of el.getElementsByTagName('*')) {
+        const r = l.getAttribute('referenceId'); if (!r) continue;
+        if (l.localName === 'partLink') { if (r in ext && !direct.has(r) && el !== cab) cnt.set(r, (cnt.get(r) || 0) + mult); }
+        else if ((l.localName === 'containerLink' || l.localName === 'functionUnitLink') && byId[r]) walk(byId[r], mult, depth + 1);
+      }
+    };
+    walk(cab, 1, 0);
     const cuttingList = [];
     for (const [r, n] of cnt) {
       const { key, e, desc } = ext[r], t = Math.min(...e), i = e.indexOf(t), rest = e.filter((_, k) => k !== i).sort((a, b) => b - a);
@@ -573,4 +595,17 @@ window.BlumKonwerter = { convertText: (t, f) => { parseText(t, f); return conver
 run(JSON.stringify(SAMPLE));
 </script>
 
+<script>
+document.getElementById('kopiujSkrypt').addEventListener('click', async () => {
+  const info = document.getElementById('kopiujInfo');
+  try {
+    const r = await fetch('nawierty_import_konsola.js', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    await navigator.clipboard.writeText(await r.text());
+    info.textContent = 'Skopiowano. Wklej w konsoli meble.pl (Ctrl+V, Enter).';
+  } catch (e) {
+    info.innerHTML = 'Nie udało się skopiować. Otwórz <a href="https://raw.githubusercontent.com/TomaszRadczuk/Rozpisy_Nawierty/main/nawierty_import_konsola.js" target="_blank" rel="noopener">czysty plik skryptu</a>, Ctrl+A, Ctrl+C.';
+  }
+});
+</script>
 </body></html>
